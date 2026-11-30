@@ -1,8 +1,11 @@
 import type { Connection } from "./kitchen-poll";
 import { beep } from "./kitchen-board";
+import type { FloorLive } from "./floor";
+
+export type { FloorLive };
 
 /**
- * The floor's live updates (spec 06, proposed #86), as the kitchen board's (spec
+ * The floor's live updates (spec 06, S-49, #86), as the kitchen board's (spec
  * 07): a poll every 5 seconds, and one that fails or takes over 4 seconds says
  * so at once. Unlike the board, it pauses while the tab is hidden and polls at
  * once when the tab comes back, so a floor left in a background tab costs
@@ -10,9 +13,6 @@ import { beep } from "./kitchen-board";
  */
 export const FLOOR_POLL_EVERY_MS = 5_000;
 const GIVE_UP_AFTER_MS = 4_000;
-
-/** What `/api/floor/live` answers (src/lib/floor.ts). */
-export type FloorLive = { version: string; now: string; calls: { tableId: string; since: string }[] };
 
 export function startFloorPolling(options: {
   table?: string;
@@ -127,6 +127,9 @@ export function chimeAfterInteraction(options: {
     },
     stop() {
       for (const type of INTERACTIONS) target.removeEventListener(type, unlock);
+      // The floor mounts on every visit, and browsers cap live contexts.
+      void audio?.close();
+      audio = undefined;
     },
   };
 }

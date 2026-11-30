@@ -34,7 +34,7 @@ const setVisibility = (state: "visible" | "hidden") => {
 };
 
 /** An AudioContext that counts the beeps it was asked for. */
-const beeps = { made: 0, contexts: 0 };
+const beeps = { made: 0, contexts: 0, closed: 0 };
 class FakeAudio {
   currentTime = 0;
   destination = {};
@@ -42,6 +42,9 @@ class FakeAudio {
     beeps.contexts++;
   }
   resume = async () => {};
+  close = async () => {
+    beeps.closed++;
+  };
   createOscillator() {
     beeps.made++;
     const node = { frequency: { value: 0 }, connect: () => node, start() {}, stop() {} };
@@ -63,6 +66,7 @@ beforeEach(() => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
   beeps.made = 0;
   beeps.contexts = 0;
+  beeps.closed = 0;
   vi.stubGlobal("AudioContext", FakeAudio);
   vi.stubGlobal(
     "fetch",
@@ -173,13 +177,21 @@ describe("the chime for a waiter call (#86)", () => {
     floor();
     say(live({ calls: [call("t1")] }));
     await tick(5_000);
-    expect(beeps).toEqual({ made: 0, contexts: 0 });
+    expect(beeps).toEqual({ made: 0, contexts: 0, closed: 0 });
 
     tap();
     expect(beeps.contexts).toBe(1);
     say(live({ calls: [call("t1"), call("t2", "2031-01-01T10:01:00.000Z")] }));
     await tick(5_000);
     expect(beeps.made).toBe(2);
+  });
+
+  it("closes the audio it made when the floor goes away, so mounts don't pile up contexts", async () => {
+    const { unmount } = floor();
+    tap();
+    expect(beeps).toMatchObject({ contexts: 1, closed: 0 });
+    unmount();
+    expect(beeps.closed).toBe(1);
   });
 
   it("chimes once for a call: the poll after it, with it still pending, is silent", async () => {
