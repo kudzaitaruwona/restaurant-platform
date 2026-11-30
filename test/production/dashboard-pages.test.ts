@@ -63,6 +63,17 @@ function dashboardRoutes(dir = "src/app/dashboard", route = "/dashboard"): strin
   return found;
 }
 
+/**
+ * Suspense boundaries the HTML opened (`<template id="B:n">`) and never finished
+ * or handed to the browser (`$RC("B:n", …)` or `$RX("B:n", …)`). The browser
+ * can't tell one from a render the server gave up on: it logs React's #419, "The
+ * server could not finish this Suspense boundary" (#139).
+ */
+const unfinishedBoundaries = (html: string) =>
+  [...html.matchAll(/<template id="(B:\d+)"/g)]
+    .map(([, id]) => id)
+    .filter((id) => !html.includes(`("${id}"`));
+
 const freePort = () =>
   new Promise<number>((resolve, reject) => {
     const probe = createServer();
@@ -164,6 +175,8 @@ describe("every dashboard page, as an owner, on the production build", () => {
     // page's own error screen is drawn in the browser, so its words are not there).
     expect(html).not.toContain("<!--$!-->");
     expect(html).not.toContain("data-dgst");
+    // Every boundary the stream opened, it finished before the response ended.
+    expect(unfinishedBoundaries(html)).toEqual([]);
     // And the server logs what it threw: "⨯ Error: Attempted to call ... from the server".
     const logged = serverOutput.slice(before);
     expect(logged).not.toMatch(/⨯|Attempted to call|Error:/);
