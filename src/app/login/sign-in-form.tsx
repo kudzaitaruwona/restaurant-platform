@@ -9,6 +9,7 @@ import { Notice } from "@/components/ui/notice";
 import { cn } from "@/lib/utils";
 import { pressable, Reveal, StepPanel } from "../motion";
 import { CodeInput } from "./code-input";
+import { clearPendingCode, readPendingCode, rememberPendingCode } from "./pending-code";
 
 type Props = {
   /** Which session this signs in to: "staff" or "admin". */
@@ -144,6 +145,8 @@ export function SignInForm({ audience, destination, page }: Props) {
   const [pending, setPending] = useState<Pending>();
   const [cooldown, setCooldown] = useState(0);
   const [wrongTries, setWrongTries] = useState(0);
+  /** When the code last sent stops working, while its email is kept (#133). */
+  const [codeExpiresAt, setCodeExpiresAt] = useState<number>();
   /** Said after a resend, so it's clear another one went. */
   const [resent, setResent] = useState(false);
   /** Signed in and on the way out: keep saying so until the page changes. */
@@ -159,6 +162,29 @@ export function SignInForm({ audience, destination, page }: Props) {
     if (next) setMessage(next);
     setShowMessage(Boolean(next));
   };
+
+  // A refresh comes back to the code step while the code can still be used
+  // (#133). Read after mount, so the server's markup and the first render agree.
+  useEffect(() => {
+    const pending = readPendingCode(audience);
+    if (!pending) return;
+    // sessionStorage can only be read in the browser, after hydration.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setEmail(pending.email);
+    setStep((now) => (now.name === "start" ? { name: "enter-code" } : now));
+    setCodeExpiresAt(pending.expiresAt);
+  }, [audience]);
+
+  // The kept email goes when its code's time is up, wherever the person is on
+  // the page. A new code moves the time, which sets this again.
+  useEffect(() => {
+    if (codeExpiresAt === undefined) return;
+    const timer = setTimeout(
+      () => clearPendingCode(audience),
+      Math.max(0, codeExpiresAt - Date.now()) + 1,
+    );
+    return () => clearTimeout(timer);
+  }, [audience, codeExpiresAt]);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -239,6 +265,7 @@ export function SignInForm({ audience, destination, page }: Props) {
     );
     setResent(sent && again);
     if (sent) {
+      setCodeExpiresAt(rememberPendingCode(audience, email));
       setCode("");
       setWrongTries(0);
       setStep({ name: "enter-code" });
@@ -249,6 +276,7 @@ export function SignInForm({ audience, destination, page }: Props) {
     if (busy) return;
     const response = await post("/sign-in/email-otp", { email, otp }, "verify");
     if (response?.ok) {
+      clearPendingCode(audience);
       setLeaving("verify");
       window.location.assign(destination);
       return;
@@ -285,6 +313,8 @@ export function SignInForm({ audience, destination, page }: Props) {
   }
 
   const goBack = () => {
+    clearPendingCode(audience);
+    setCodeExpiresAt(undefined);
     setError(undefined);
     setResent(false);
     setStep({ name: "start" });

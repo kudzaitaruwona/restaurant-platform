@@ -37,6 +37,7 @@ import {
 } from "./email";
 import { findPlatformAdminId, findStaffIdentity, recordFirstSignIn } from "./identity";
 import { isSignInPage, returnPath, signInPages } from "./return-to";
+import { SIGN_IN_EXPIRY_MINUTES, SIGN_IN_EXPIRY_SECONDS } from "./sign-in-expiry";
 
 /**
  * Sign-in (S-27, S-30). Two separate Better Auth instances, one per session type
@@ -63,8 +64,7 @@ const schemas = {
   },
 };
 
-const SIGN_IN_EXPIRY_MINUTES = 10;
-const signInExpirySeconds = SIGN_IN_EXPIRY_MINUTES * 60;
+const signInExpirySeconds = SIGN_IN_EXPIRY_SECONDS;
 
 const SEND_CODE_PATH = "/email-otp/send-verification-otp";
 const USE_CODE_PATH = "/sign-in/email-otp";
