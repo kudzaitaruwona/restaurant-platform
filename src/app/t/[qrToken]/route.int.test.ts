@@ -121,7 +121,7 @@ afterAll(async () => {
  * end: all ordering adds.
  */
 const plus = '<svg class="icon"><use href="#i-plus"/></svg>';
-const addButton = /<button type="button" class="add" data-item="[^"]*" data-name="[^"]*" data-price="[^"]*" hidden><svg class="icon"><use href="#i-plus"\/><\/svg>Add<span class="sr"> [^<]*<\/span><\/button>/g;
+const addButton = /<button type="button" class="add" data-item="[^"]*" data-name="[^"]*" data-price="[^"]*"(?: data-seen="[^"]*")? hidden><svg class="icon"><use href="#i-plus"\/><\/svg>Add<span class="sr"> [^<]*<\/span><\/button>/g;
 const waiterButton = /<button type="button" id="call-waiter"[^>]* hidden>[\s\S]*?<\/button>/;
 const tableName = '<p id="table-name" class="table" hidden></p>';
 const trackerBlock = /<p id="waiter-status"[^>]*><\/p>\n<section id="tracker"[^>]* hidden>[\s\S]*?<\/section>\n/;
@@ -166,6 +166,26 @@ describe("/t/{qr_token}", () => {
     );
     expect(body).not.toContain(soldOut.id);
     expect(body.match(addButton)).toHaveLength(1);
+  });
+
+  it("carries every price the menu shows for a dish, where the cart's own price is only the first (#96)", async () => {
+    const { id, qrToken, categoryId } = await newRestaurant("Ordering", "Beef stew");
+    const [stew] = await owner.db.select().from(menuItems).where(eq(menuItems.categoryId, categoryId));
+    await owner.db.update(restaurants).set({ currencyMode: "zig_primary" }).where(eq(restaurants.id, id));
+    const [{ id: setBy }] = await owner.db
+      .insert(staff)
+      .values({ restaurantId: id, email: `${id}@example.test`, displayName: "Rate setter" })
+      .returning({ id: staff.id });
+    await owner.db.insert(exchangeRates).values({ restaurantId: id, setBy, usdToZig: "26.2" });
+    await owner.db.insert(specials).values({ restaurantId: id, menuItemId: stew.id, title: "Stew day", specialPriceUsd: "6" });
+
+    const body = await (await scan(qrToken)).text();
+
+    // The price now, special included, dollars first whatever the layout: what the order is compared with.
+    expect(body).toContain(`data-item="${stew.id}" data-name="Beef stew" data-price="ZiG 160" data-seen="$6.00 · ZiG 160" hidden>`);
+    // Under one line of prices the two are the same, and the page carries it once.
+    await owner.db.update(restaurants).set({ currencyMode: "both" }).where(eq(restaurants.id, id));
+    expect(await (await scan(qrToken)).text()).toContain('data-price="$6.00 · ZiG 160" hidden>');
   });
 
   it("has a cart, a name and a tracker, which work only with its script", async () => {

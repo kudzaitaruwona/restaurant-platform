@@ -12,13 +12,7 @@ import {
 } from "@/db/schema";
 import { localTime } from "@/lib/booking-engine";
 import { latestRate } from "@/lib/exchange-rate";
-import {
-  effectiveUsd,
-  effectiveZig,
-  type Pricing,
-  specialUsd,
-  specialZig,
-} from "@/lib/pricing";
+import { amountsDisplay, type Pricing, pricesNow, shownPrices } from "@/lib/pricing";
 import { tableName } from "@/lib/table-name";
 import { resolvePublicToken } from "@/lib/tenant/public";
 import { type TenantTransaction, withTenant } from "@/lib/tenant/scope";
@@ -124,7 +118,11 @@ const messages = {
   request: "Reload the page, then place your order.",
 };
 
-/** One line of an order (spec 06): which item, how many, and a note for the kitchen. */
+/**
+ * One line of an order (spec 06): which item, how many, a note for the kitchen,
+ * and every price the guest was shown for it (#96), as `shownPrices` writes it,
+ * which is compared and never charged.
+ */
 const orderLine = z.object({
   item: z.uuid(messages.item),
   quantity: z
@@ -139,6 +137,7 @@ const orderLine = z.object({
     .max(200, messages.note)
     .optional()
     .transform((note) => note || null),
+  seen: z.string(messages.request).min(1, messages.request).max(100, messages.request),
 });
 
 /**
@@ -159,20 +158,24 @@ const orderRequest = z.object({
 export type OrderRequest = z.output<typeof orderRequest>;
 
 /**
- * A form carries the lines as repeated `item`, `quantity` and `note` fields, line
- * by line in step. The notes may all be left out; any other mismatch is a bad
- * request, not a guess about which note belongs to which item.
+ * A form carries the lines as repeated `item`, `quantity`, `note` and `seen`
+ * fields, line by line in step. The notes may all be left out; any other mismatch
+ * is a bad request, not a guess about which note belongs to which item. Prices
+ * that aren't one per line are none: a page opened before they were sent is
+ * asked to reload (#96).
  */
 function formLines(form: FormData) {
   const items = form.getAll("item");
   const quantities = form.getAll("quantity");
   const notes = form.getAll("note");
+  const seen = form.getAll("seen");
   if (quantities.length !== items.length) return [];
   if (notes.length !== 0 && notes.length !== items.length) return [];
   return items.map((item, index) => ({
     item,
     quantity: quantities[index],
     note: notes.length === 0 ? undefined : notes[index],
+    seen: seen.length === items.length ? seen[index] : undefined,
   }));
 }
 
@@ -196,6 +199,7 @@ export type OrderOutcome =
   | { outcome: "no_table" }
   | { outcome: "session_changed" }
   | { outcome: "unavailable"; item: string }
+  | { outcome: "price_changed"; lines: { item: string; name: string; price: string; seen: string }[] }
   | { outcome: "rate_limited"; retryAfterSeconds: number };
 
 /**
@@ -212,18 +216,25 @@ class WroteNothing extends Error {
  * What each line freezes (spec 06), worked out from the database at the moment
  * of the order, with the same functions the menu shows prices with: the special
  * live now, if any, by spec 00's precedence, else the item's own prices. One
- * rate and one set of rounding steps for the whole order. Four reads whatever
+ * rate, one set of rounding steps and one currency mode for the whole order, and
+ * with each item what the menu shows for it now: `price`, the cart's line, and
+ * `seen`, every price shown (#96). Four reads whatever
  * the number of items, since they run while the session's row is held. An item
  * that can't be ordered now (archived, sold out, another restaurant's, which
  * RLS hides, or a bundle outside its special's window) is missing from the map.
  */
 async function pricedItems(tx: TenantTransaction, restaurantId: string, itemIds: string[]) {
   const [steps] = await tx
-    .select({ zigStep: restaurants.zigRoundingStep, usdStep: restaurants.usdRoundingStep })
+    .select({
+      zigStep: restaurants.zigRoundingStep,
+      usdStep: restaurants.usdRoundingStep,
+      mode: restaurants.currencyMode,
+    })
     .from(restaurants)
     .where(eq(restaurants.id, restaurantId));
   const rate = (await latestRate(tx, restaurantId))?.usdToZig ?? null;
-  const pricing: Pricing = { rate, ...steps };
+  const { mode, ...rounding } = steps;
+  const pricing: Pricing = { rate, ...rounding };
   const items = await tx
     .select({
       id: menuItems.id,
@@ -268,13 +279,16 @@ async function pricedItems(tx: TenantTransaction, restaurantId: string, itemIds:
   for (const item of items) {
     const special = specialOf.get(item.id);
     if (item.visibility === "special_only" && !special) continue;
-    const zig = special ? specialZig(item, special, pricing) : effectiveZig(item, pricing);
+    const { usd, zig } = pricesNow(item, special ?? null, pricing);
+    const amounts = { usd, zig: zig?.amount ?? null };
     priced.set(item.id, {
       name: item.name,
       specialId: special?.id ?? null,
-      unitPriceUsd: special ? specialUsd(item, special, pricing) : effectiveUsd(item, pricing),
-      unitPriceZig: zig?.amount ?? null,
+      unitPriceUsd: usd,
+      unitPriceZig: amounts.zig,
       zigSource: zig?.source ?? null,
+      price: amountsDisplay(amounts, mode).main,
+      seen: shownPrices(amounts, mode),
     });
   }
   return { rate, priced };
@@ -286,6 +300,8 @@ type PricedItem = {
   unitPriceUsd: string | null;
   unitPriceZig: string | null;
   zigSource: "fixed" | "calculated" | null;
+  price: string;
+  seen: string;
 };
 
 /**
@@ -330,7 +346,8 @@ async function alreadyPlaced(
     .orderBy(asc(orderItems.id));
   if (original.length === 0) return undefined;
 
-  const content = (of: OrderRequest["lines"]) =>
+  // The price seen isn't compared either: a placed order is answered whatever the price now (#96).
+  const content = (of: Omit<OrderRequest["lines"][number], "seen">[]) =>
     JSON.stringify(of.map((line) => JSON.stringify([line.item.toLowerCase(), line.quantity, line.note])).sort());
   if (content(original) !== content(lines)) {
     return {
@@ -356,7 +373,9 @@ async function alreadyPlaced(
  * session's row (to mark it active) also queues orders for one session behind
  * each other, so the rate limit's count can't be raced, and a retry waits for the
  * first try and then finds its order (#84), before anything that could refuse it.
- * The unique key orders_request_once holds that whoever writes.
+ * The unique key orders_request_once holds that whoever writes. A line whose
+ * price now isn't the one the guest saw refuses the whole order (#96), compared
+ * with the very amounts the lines would freeze, so nothing can change in between.
  */
 export async function placeOrder(qrToken: string, request: OrderRequest): Promise<OrderOutcome> {
   const tenant = await resolvePublicToken("table", qrToken);
@@ -404,6 +423,18 @@ export async function placeOrder(qrToken: string, request: OrderRequest): Promis
       );
       const unavailable = request.lines.find((line) => !pricedById.has(line.item));
       if (unavailable) throw new WroteNothing({ outcome: "unavailable", item: unavailable.item });
+      // Each dish once, in the cart's order.
+      const moved = new Map(
+        request.lines
+          .filter((line) => line.seen !== pricedById.get(line.item)!.seen)
+          .map(({ item }) => [item, pricedById.get(item)!] as const),
+      );
+      if (moved.size > 0) {
+        throw new WroteNothing({
+          outcome: "price_changed",
+          lines: [...moved].map(([item, { name, price, seen }]) => ({ item, name, price, seen })),
+        });
+      }
 
       const [order] = await tx
         .insert(orders)

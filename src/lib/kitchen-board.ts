@@ -285,8 +285,8 @@ export function sameSpotGuard() {
 /** How long a new card flashes. */
 export const FLASH_MS = 4_000;
 
-/** Two short beeps, made on the spot: no sound file to fetch. */
-function beep(audio: AudioContext) {
+/** Two short beeps, made on the spot: no sound file to fetch. Also the floor's chime for a waiter call (#86). */
+export function beep(audio: AudioContext) {
   for (const start of [0, 0.25]) {
     const tone = audio.createOscillator();
     const gain = audio.createGain();

@@ -669,7 +669,8 @@ describe("ordering from a table's page", () => {
     expect(cacheStatus(first)).toBe("MISS");
     expect(before).toContain('class="add"');
     expect(before.match(/<script/g)).toHaveLength(1);
-    const [, item] = /data-item="([0-9a-f-]+)"/.exec(before) ?? [];
+    const [, item, price, seen = price] =
+      /data-item="([0-9a-f-]+)"[^>]* data-price="([^"]*)"(?: data-seen="([^"]*)")?/.exec(before) ?? [];
 
     const scan = await post(`/api/t/${restaurant.qrToken}/session`);
     expect(scan.status).toBe(200);
@@ -677,7 +678,8 @@ describe("ordering from a table's page", () => {
     const { session } = await scan.json();
     const order = await post(
       `/api/t/${restaurant.qrToken}/orders`,
-      new URLSearchParams({ item, quantity: "2", name: "Production guest", session }),
+      // With every price the page showed for it, as its script sends them (#96).
+      new URLSearchParams({ item, quantity: "2", seen, name: "Production guest", session }),
     );
     expect(order.status).toBe(201);
     expect(order.headers.get("cache-control")).toContain("no-store");

@@ -31,11 +31,12 @@ const params = (qrToken: string) => ({ params: Promise.resolve({ qrToken }) });
 const join = async (qrToken: string) =>
   (await (await joinSession(new Request("http://localhost/x", { method: "POST" }), params(qrToken))).json())
     .session as string;
+/** The fixture's $8 stew, at the price its page shows (#96). */
 const order = (qrToken: string, fields: Record<string, string>) =>
   placeOrder(
     new Request(`http://localhost/api/t/${qrToken}/orders`, {
       method: "POST",
-      body: new URLSearchParams(fields),
+      body: new URLSearchParams({ seen: "$8.00 · ZiG 210", ...fields }),
     }),
     params(qrToken),
   );
@@ -73,6 +74,7 @@ describe("GET /api/t/[qrToken]/tracker", () => {
     for (const dish of dishes) {
       form.append("item", rows.find((row) => row.name === dish)!.id);
       form.append("quantity", "1");
+      form.append("seen", "$1.00 · ZiG 30");
     }
     const response = await placeOrder(
       new Request("http://localhost/x", { method: "POST", body: form }),

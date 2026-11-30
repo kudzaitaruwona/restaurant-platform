@@ -165,6 +165,21 @@ export function amountsDisplay(
   return arranged(formatted(amounts.usd, amounts.zig), mode);
 }
 
+/**
+ * Every price a mode shows for these amounts, as one text, dollars first whatever
+ * the layout: "$8.00 · ZiG 210" under `both`, `usd_primary` and `zig_primary`
+ * alike. What a guest saw is compared with it when they order (#96), so a change
+ * in any currency the menu shows counts, and one in a currency it hides doesn't.
+ */
+export function shownPrices(
+  amounts: { usd: string | null; zig: string | null },
+  mode: CurrencyMode,
+): string {
+  const all = formatted(amounts.usd, amounts.zig);
+  const shown = shownLines(all, mode);
+  return [all.usd, all.zig].filter((line) => line !== null && shown.includes(line)).join(" · ");
+}
+
 /** `unit` times a whole `quantity`, exact. */
 export function timesQuantity(unit: string, quantity: number): string {
   const { int, scale } = decimal(unit);
@@ -216,6 +231,12 @@ export function specialUsd(
   }
   return effectiveUsd(item, pricing);
 }
+
+/** What an item costs now (spec 00): its live special's prices if it has one, else its own. */
+export const pricesNow = (item: ItemPrices, special: SpecialPrices | null, pricing: Pricing) =>
+  special
+    ? { usd: specialUsd(item, special, pricing), zig: specialZig(item, special, pricing) }
+    : { usd: effectiveUsd(item, pricing), zig: effectiveZig(item, pricing) };
 
 /** `was` is the normal price to strike through: absent where the line didn't change. */
 export type PromotionSlot = { was?: string; now: string };

@@ -6,11 +6,12 @@ import { buttonVariants } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { localTime } from "@/lib/booking-engine";
-import { type ItemCounts, getFloor } from "@/lib/floor";
+import { type ItemCounts, floorLive, getFloor } from "@/lib/floor";
 import { IDLE_EXPIRY_MINUTES } from "@/lib/session-idle";
 import { tableName } from "@/lib/table-name";
 import { getTenantContext } from "@/lib/tenant";
 import { cn } from "@/lib/utils";
+import { FloorLive } from "./floor-live";
 import { CallingBell, dismissButtonClassName } from "./waiter-call";
 
 const countLabels: [keyof ItemCounts, string][] = [
@@ -64,16 +65,19 @@ export function FlaggedNote() {
  * waiter (proposed) with its dismiss. Open tables are solid cards led by how
  * long they've been open; free ones are dashed outlines, so the busy tables
  * stand out without colour. Amber means someone should go to the table (S-41).
- * Server-rendered, so React escapes every label. It stays current by
- * reloading: no polling yet. `now` is for tests.
+ * Server-rendered, so React escapes every label. It stays current by polling
+ * every 5 seconds while it is showing, chiming for a new waiter call, and says
+ * when it can't (#86, FloorLive). `now` is for tests.
  */
 export async function FloorScreen({ now }: { now?: Date } = {}) {
   const tenant = await getTenantContext();
-  const { tables, timezone } = await getFloor(tenant);
+  const floor = await getFloor(tenant);
+  const { tables, timezone } = floor;
   const at = now ?? new Date();
 
   return (
     <>
+      <FloorLive initial={floorLive(floor, at)} timezone={timezone} />
       <PageHeader title="Floor" actions={<RefreshAction href="/dashboard/floor" />} />
       {tables.length === 0 ? (
         <div className="flex flex-col items-center gap-3 px-6 py-18 text-center">

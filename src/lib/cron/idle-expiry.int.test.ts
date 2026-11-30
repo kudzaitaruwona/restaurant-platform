@@ -227,7 +227,7 @@ describe("idle expiry and an order arriving at the same moment", () => {
       order = placeOrder(r.qrToken, {
         session: sessionId,
         name: "Latecomer",
-        lines: [{ item: r.itemId, quantity: 1, note: null }],
+        lines: [{ item: r.itemId, quantity: 1, note: null, seen: "$8.00 · ZiG 210" }],
       });
       await vi.waitFor(
         async () => {

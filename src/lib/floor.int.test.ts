@@ -10,6 +10,7 @@ import {
   reopenableAmong,
   floorTables,
   getFloor,
+  getFloorLive,
   getTableDetail,
   markItemDelivered,
 } from "./floor";
@@ -689,5 +690,67 @@ describe("a table calling a waiter (spec 06, proposed)", () => {
       expect(await dismissWaiter(ctx(mine), id)).toEqual({ outcome: "not_found" });
     }
     expect(await waiterOf(sessionId)).toEqual(calledAt);
+  });
+});
+
+describe("the floor's poll (#86)", () => {
+  const at = new Date("2031-01-01T10:05:00Z");
+  const flag = (sessionId: string, when: Date | null = at) =>
+    owner.db.update(tableSessions).set({ waiterRequestedAt: when }).where(eq(tableSessions.id, sessionId));
+
+  it("lists the tables calling a waiter, and has a version that moves when the floor does", async () => {
+    const r = await orderingRestaurant(owner.db);
+    const quiet = await addTable(r, "Quiet", 9);
+    const { sessionId, ids } = await order(r, [{}]);
+    await order(r, [{}], { tableId: quiet });
+    const now = new Date("2031-01-01T10:06:10Z");
+
+    const before = await getFloorLive(ctx(r), undefined, now);
+    expect(before.calls).toEqual([]);
+    expect(await getFloorLive(ctx(r), undefined, now)).toEqual(before);
+
+    await flag(sessionId);
+    const called = await getFloorLive(ctx(r), undefined, now);
+    expect(called.calls).toEqual([{ tableId: r.tableId, since: at.toISOString() }]);
+    expect(called.version).not.toBe(before.version);
+
+    await owner.db.update(orderItems).set({ status: "cooking" }).where(eq(orderItems.id, ids[0]));
+    expect((await getFloorLive(ctx(r), undefined, now)).version).not.toBe(called.version);
+    expect(called.now).toBe(now.toISOString());
+  });
+
+  it("moves with the minute, so minutes open stay current", async () => {
+    const r = await orderingRestaurant(owner.db);
+    await order(r, [{}]);
+    const a = await getFloorLive(ctx(r), undefined, new Date("2031-01-01T10:06:10Z"));
+    const same = await getFloorLive(ctx(r), undefined, new Date("2031-01-01T10:06:50Z"));
+    const later = await getFloorLive(ctx(r), undefined, new Date("2031-01-01T10:07:01Z"));
+    expect(same.version).toBe(a.version);
+    expect(later.version).not.toBe(a.version);
+  });
+
+  it("answers for one table's detail: its call, and a version that moves with its lines", async () => {
+    const r = await orderingRestaurant(owner.db);
+    const { sessionId, ids } = await order(r, [{}]);
+    const now = new Date("2031-01-01T10:06:10Z");
+    const before = await getFloorLive(ctx(r), r.tableId, now);
+    expect(before.calls).toEqual([]);
+
+    await flag(sessionId);
+    const called = await getFloorLive(ctx(r), r.tableId, now);
+    expect(called.calls).toEqual([{ tableId: r.tableId, since: at.toISOString() }]);
+
+    await owner.db.update(orderItems).set({ status: "done" }).where(eq(orderItems.id, ids[0]));
+    expect((await getFloorLive(ctx(r), r.tableId, now)).version).not.toBe(called.version);
+  });
+
+  it("says a table that is gone is gone, and never reads another restaurant's", async () => {
+    const mine = await orderingRestaurant(owner.db);
+    const theirs = await orderingRestaurant(owner.db);
+    const { sessionId } = await order(theirs, [{}]);
+    await flag(sessionId);
+    const gone = await getFloorLive(ctx(mine), theirs.tableId);
+    expect(gone).toMatchObject({ calls: [], version: "gone" });
+    expect((await getFloorLive(ctx(mine))).calls).toEqual([]);
   });
 });

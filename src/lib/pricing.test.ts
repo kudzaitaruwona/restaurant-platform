@@ -10,6 +10,7 @@ import {
   promotionDisplay,
   rateAge,
   rateAgeLabel,
+  shownPrices,
   specialUsd,
   specialZig,
   sumAmounts,
@@ -396,5 +397,25 @@ describe("a bill's amounts (#102)", () => {
     expect(amountsDisplay(both, "zig_primary")).toEqual({ main: "ZiG 210", sub: "$8.00" });
     expect(amountsDisplay(both, "both")).toEqual({ main: "$8.00 · ZiG 210" });
     expect(amountsDisplay({ usd: null, zig: "210" }, "usd_only")).toEqual({ main: "ZiG 210" });
+  });
+});
+
+describe("shownPrices: every price a guest is shown, as an order sends it back (#96)", () => {
+  const both = { usd: "8", zig: "210" };
+
+  it.each([
+    ["both", "$8.00 · ZiG 210"],
+    ["usd_primary", "$8.00 · ZiG 210"],
+    ["zig_primary", "$8.00 · ZiG 210"],
+    ["usd_only", "$8.00"],
+    ["zig_only", "ZiG 210"],
+  ] as const)("under %s, dollars first whatever the layout", (mode, shown) => {
+    expect(shownPrices(both, mode)).toBe(shown);
+  });
+
+  it("falls back to the currency that can be worked out, as the menu does", () => {
+    expect(shownPrices({ usd: "8", zig: null }, "zig_only")).toBe("$8.00");
+    expect(shownPrices({ usd: null, zig: "210" }, "usd_only")).toBe("ZiG 210");
+    expect(shownPrices({ usd: "8", zig: null }, "both")).toBe("$8.00");
   });
 });

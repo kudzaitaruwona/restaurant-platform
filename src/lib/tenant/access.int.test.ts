@@ -503,6 +503,8 @@ const getKitchenChanges = async (query = "", init?: { headers?: Record<string, s
   (await import("@/app/api/kitchen/changes/route")).GET(
     request(`/api/kitchen/changes${query}`, { headers: init?.headers }),
   );
+const getFloorPoll = async (query = "") =>
+  (await import("@/app/api/floor/live/route")).GET(request(`/api/floor/live${query}`));
 const form = (fields: Record<string, string>) => {
   const body = new FormData();
   for (const [key, value] of Object.entries(fields)) body.set(key, value);
@@ -1467,6 +1469,8 @@ const getTracker = async (
  * `routes` nor the owner-only `sessionRoutes`. Tested in "the kitchen" below.
  */
 const kitchenChanges = "GET /api/kitchen/changes";
+/** The floor's poll (#86): no id, owners and staff alike. Tested in "the floor" below. */
+const floorPoll = "GET /api/floor/live";
 
 const postScan = async (
   qrToken: string,
@@ -1481,19 +1485,30 @@ const postScan = async (
     { params: Promise.resolve({ qrToken }) },
   );
 
+/**
+ * An order of one dish, as the page sends it with the price it shows: an
+ * `orderingRestaurant`'s stew. The fixtures' prices move with the routes tested
+ * here, so a refusal for the price is answered as the guest would (#96): shown
+ * the price now, they place it again.
+ */
 const postOrder = async (
   qrToken: string,
   fields: Record<string, string>,
   init?: { query?: string; headers?: Record<string, string> },
-) =>
-  (await import("@/app/api/t/[qrToken]/orders/route")).POST(
-    request(`/api/t/${qrToken}/orders${init?.query ?? ""}`, {
-      method: "POST",
-      headers: init?.headers,
-      body: new URLSearchParams(fields),
-    }),
-    { params: Promise.resolve({ qrToken }) },
-  );
+) => {
+  const send = async (seen: string) =>
+    (await import("@/app/api/t/[qrToken]/orders/route")).POST(
+      request(`/api/t/${qrToken}/orders${init?.query ?? ""}`, {
+        method: "POST",
+        headers: init?.headers,
+        body: new URLSearchParams({ seen, ...fields }),
+      }),
+      { params: Promise.resolve({ qrToken }) },
+    );
+  const first = await send("$8.00 · ZiG 210");
+  const refused = first.status === 409 && (await first.clone().json());
+  return refused && refused.code === "price_changed" ? send(refused.lines[0].seen) : first;
+};
 
 /**
  * Puts the fixture restaurants' orders an hour further back, so the tests that
@@ -4117,6 +4132,32 @@ describe("the floor view", () => {
   });
 
   it.each(restaurantAIdentities.map((who) => [who.key, who] as const))(
+    "%s: the floor's poll has restaurant A's calls and never B's, whatever id the request names",
+    async (_key, who) => {
+      await plantWaiterCall(fixtures.a);
+      await plantWaiterCall(fixtures.b);
+
+      session.identity = who.key;
+      const response = await getFloorPoll(`?restaurantId=${fixtures.b.restaurantId}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const tables = ((await response.json()).calls as { tableId: string }[]).map((call) => call.tableId);
+      expect(tables).toContain(fixtures.a.tableId);
+      expect(tables).not.toContain(fixtures.b.tableId);
+
+      const detail = await (await getFloorPoll(`?table=${fixtures.b.tableId}`)).json();
+      expect(detail).toMatchObject({ version: "gone", calls: [] });
+    },
+  );
+
+  it("the floor's poll is a 401 with no session, and a 400 for a table id that isn't one", async () => {
+    session.identity = "";
+    expect(await statusOf(() => getFloorPoll())).toBe(401);
+    session.identity = aStaff.key;
+    expect(await statusOf(() => getFloorPoll("?table=abc"))).toBe(400);
+  });
+
+  it.each(restaurantAIdentities.map((who) => [who.key, who] as const))(
     "%s: an owner or staff marks a done item of restaurant A delivered, and B's is a 404 left alone",
     async (_key, who) => {
       const mine = await orderedAt("a", `Deliver A ${who.key}`, "done");
@@ -4675,6 +4716,7 @@ describe("harness coverage", () => {
       tableScan,
       tableOrder,
       kitchenChanges,
+      floorPoll,
       tableTracker,
       tableWaiter,
       ...outsideTheHarness,
