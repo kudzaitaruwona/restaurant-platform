@@ -245,7 +245,7 @@ export async function reactivateStaff(
 
     await tx.update(staff).set({ active: true }).where(managed(ctx, staffId));
     await recordAudit(tx, ctx, {
-      action: "staff.reactivated",
+      action: "staff.reactivate",
       entityType: "staff",
       entityId: staffId,
       details: { role: member.role },

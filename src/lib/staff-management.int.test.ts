@@ -255,7 +255,7 @@ describe("reactivating staff (#90)", () => {
 
     const [row] = await owner.db.select().from(staff).where(eq(staff.id, colleague));
     expect(row.active).toBe(true);
-    expect(await auditEntries(ctx.restaurantId, "staff.reactivated")).toMatchObject([
+    expect(await auditEntries(ctx.restaurantId, "staff.reactivate")).toMatchObject([
       { actorId: ctx.staffId, entityType: "staff", entityId: colleague, details: { role: "staff" } },
     ]);
   });
@@ -276,7 +276,7 @@ describe("reactivating staff (#90)", () => {
 
     expect(await reactivateStaff(ctx, colleague)).toBe("not_found");
 
-    expect(await auditEntries(ctx.restaurantId, "staff.reactivated")).toEqual([]);
+    expect(await auditEntries(ctx.restaurantId, "staff.reactivate")).toEqual([]);
   });
 
   it("takes only an owner while the restaurant has no active owner, as adding does", async () => {
