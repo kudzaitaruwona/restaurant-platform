@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { bookingSettings, currencyMode, restaurants } from "@/db/schema";
 import { DEFAULT_COUNTRY_CODE } from "@/lib/bookings";
+import { phoneProblemMessages, readPhone } from "@/lib/phone";
 import { revalidateMenu } from "@/lib/menu-cache";
 import { type SpecialAbove, specialsAbove } from "@/lib/special-price-refusal";
 import { type TenantContext, type TenantTransaction, withTenant } from "@/lib/tenant";
@@ -51,26 +52,6 @@ export function isTimeZone(value: string) {
   }
 }
 
-const E164 = /^\+[1-9][0-9]{1,14}$/;
-
-/**
- * What the owner typed as the E.164 number it means. Only a recognisable local
- * number gets the country code, or one typed with it but no +. Anything else
- * without a + could be another country's, so it is left for the pattern to refuse.
- */
-function contactPhoneOf(typed: string) {
-  const digits = typed
-    .replace(/[\s.-]/g, "")
-    // "+263 (0)77...": the 0 is only dialled without the country code.
-    .replace(/^(\(?(?:(?:\+|00)[1-9][0-9]{0,2}|263)\)?)\(0\)/, "$1")
-    .replace(/[()]/g, "")
-    .replace(/^00/, "+");
-  if (/^263[0-9]{9}$/.test(digits)) return `+${digits}`;
-  const local = /^0[1-9][0-9]{7,8}$/.test(digits) || /^[1-9][0-9]{8}$/.test(digits);
-  // Known to be local, so a number that begins like the code (0263…) still gets it.
-  return local ? `${DEFAULT_COUNTRY_CODE}${digits.replace(/^0/, "")}` : digits;
-}
-
 export const invalidTimezoneMessage = "Choose a timezone from the list.";
 
 const messages = {
@@ -90,11 +71,17 @@ const blankToNull = (value: string) => value || null;
 const settingsForm = z
   .object({
     name: z.string(messages.name).trim().min(1, messages.name).max(200, messages.name),
-    contactPhone: z
-      .string(messages.contactPhone)
-      .transform(contactPhoneOf)
-      .refine((value) => value === "" || E164.test(value), messages.contactPhone)
-      .transform(blankToNull),
+    // Blank clears it; anything else must be a number by the one phone rule (#143).
+    contactPhone: z.string(messages.contactPhone).transform((typed, ctx) => {
+      const reading = readPhone(DEFAULT_COUNTRY_CODE, typed);
+      if (reading.kind === "number") return reading.e164;
+      if (reading.kind === "refused" && reading.problem !== "phone") {
+        ctx.addIssue({ code: "custom", message: phoneProblemMessages[reading.problem] });
+      } else if (reading.kind === "refused") {
+        ctx.addIssue({ code: "custom", message: messages.contactPhone });
+      }
+      return null;
+    }),
     wifiName: z
       .string(messages.wifiName)
       .trim()
