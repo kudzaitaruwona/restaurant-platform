@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { z } from "zod";
@@ -170,6 +171,45 @@ export function getFloor(ctx: Tenant) {
       }),
     };
   });
+}
+
+/**
+ * The floor's poll (#86): the tables calling a waiter, and a version that
+ * changes when anything the page shows does, so the page reloads itself then
+ * and not otherwise. It is the page's own reads (the grid's, or one table's
+ * detail: indexed, none of the restaurant's history), hashed. The minute is in
+ * it, so "35 min open" stays right. `tableId` is the detail page's table; one
+ * that is gone (archived, or not this restaurant's) answers the version "gone",
+ * which makes the page reload into its 404.
+ */
+export type FloorLive = { version: string; now: string; calls: { tableId: string; since: string }[] };
+
+const versionOf = (shown: unknown, now: Date) =>
+  createHash("sha1")
+    .update(JSON.stringify([Math.floor(now.getTime() / 60_000), shown]))
+    .digest("hex");
+
+export const floorLive = (floor: Awaited<ReturnType<typeof getFloor>>, now: Date): FloorLive => ({
+  version: versionOf(floor, now),
+  now: now.toISOString(),
+  calls: floor.tables.flatMap((table) =>
+    table.waiterRequestedAt ? [{ tableId: table.id, since: table.waiterRequestedAt.toISOString() }] : [],
+  ),
+});
+
+export const tableLive = (detail: Awaited<ReturnType<typeof getTableDetail>>, now: Date): FloorLive =>
+  detail === null
+    ? { version: "gone", now: now.toISOString(), calls: [] }
+    : {
+        version: versionOf(detail, now),
+        now: now.toISOString(),
+        calls: detail.session?.waiterRequestedAt
+          ? [{ tableId: detail.table.id, since: detail.session.waiterRequestedAt.toISOString() }]
+          : [],
+      };
+
+export async function getFloorLive(ctx: Tenant, tableId?: string, now = new Date()) {
+  return tableId === undefined ? floorLive(await getFloor(ctx), now) : tableLive(await getTableDetail(ctx, tableId), now);
 }
 
 type Amounts = { usd: string | null; zig: string | null };

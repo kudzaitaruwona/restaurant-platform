@@ -9,12 +9,13 @@ import { PageHeader } from "@/components/ui/page-header";
 import { StatusPill } from "@/components/ui/status-pill";
 import { localTime } from "@/lib/booking-engine";
 import { REOPEN_WINDOW_MINUTES } from "@/lib/closing";
-import { getTableDetail } from "@/lib/floor";
+import { getTableDetail, tableLive } from "@/lib/floor";
 import { type CurrencyMode, amountsDisplay } from "@/lib/pricing";
 import { VOID_REASON_MAX } from "@/lib/kitchen-board";
 import { tableName } from "@/lib/table-name";
 import { getTenantContext } from "@/lib/tenant";
 import { cn } from "@/lib/utils";
+import { FloorLive } from "./floor-live";
 import { FlaggedNote, RefreshAction, openFor } from "./floor-screen";
 import { CallingBell, dismissButtonClassName } from "./waiter-call";
 
@@ -73,8 +74,9 @@ const reasonField = (hint: string): Confirmation["reason"] => ({
  * `currency_mode` (#102). A flagged table says so, as the grid does. A free table
  * whose last session closed within the last 15 minutes offers Reopen (#76),
  * until when on the restaurant's clock; Postgres has the final say when it's
- * pressed. A table that isn't a live one of this restaurant is a 404. React
- * escapes everything a customer typed. `now` is for tests.
+ * pressed. A table that isn't a live one of this restaurant is a 404. It polls
+ * and chimes as the floor does (#86). React escapes everything a customer typed.
+ * `now` is for tests.
  */
 export async function TableDetailScreen({ tableId, now }: { tableId: string; now?: Date }) {
   const tenant = await getTenantContext();
@@ -85,10 +87,12 @@ export async function TableDetailScreen({ tableId, now }: { tableId: string; now
   if (!detail) notFound();
   const { table, session, orders, timezone, reopenable, currencyMode, flagged, total } = detail;
   const at = now ?? new Date();
+  const live = tableLive(detail, at);
   const outstanding = orders.flatMap((order) => order.items.filter((item) => voidable(item.status)));
 
   return (
     <PageRefusals className="flex flex-1 flex-col gap-5">
+      <FloorLive initial={live} table={table.id} timezone={timezone} />
       <div>
         <Link
           href="/dashboard/floor"

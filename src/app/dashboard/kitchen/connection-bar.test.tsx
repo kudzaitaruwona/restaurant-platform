@@ -27,4 +27,12 @@ describe("the board's connection bar (#135)", () => {
     expect(bar("offline").inner).toContain("Offline, reconnecting. The board may be out of date.");
     expect(bar("signed_out").inner).toContain("Signed out. Sign in again to keep the board live.");
   });
+
+  it("says the floor, and since when, for the floor's poll (#86)", () => {
+    const html = renderToStaticMarkup(<ConnectionBar connection="offline" subject="floor" lastUpdated="14:03" />);
+    expect(html).toContain("Offline, reconnecting. The floor may be out of date. Last updated 14:03.");
+    expect(renderToStaticMarkup(<ConnectionBar connection="signed_out" subject="floor" />)).toContain(
+      "Sign in again to keep the floor live.",
+    );
+  });
 });
