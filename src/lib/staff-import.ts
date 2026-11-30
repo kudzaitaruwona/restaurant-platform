@@ -39,12 +39,18 @@ const messages = {
     "This restaurant has no owner yet, so add its owner first: put an owner row above this one.",
   // The single form's words (POST /api/staff): emails are unique across restaurants.
   emailTaken: "That email can't be added: it already has a staff login.",
+  // #90: someone deactivated comes back by Reactivate, not by adding them again.
+  deactivated: (email: string) =>
+    `${email} is deactivated on your staff: reactivate them on the Staff page instead.`,
 };
 
 async function plan(ctx: Acting, rows: Row[]) {
   const team = await listStaff(ctx);
   const ownersNow = countOwnerLogins(team);
-  const onStaff = new Set(team.flatMap((member) => (member.email ? [member.email.toLowerCase()] : [])));
+  // Each email on the staff, and whether that person is active.
+  const onStaff = new Map(
+    team.flatMap((member) => (member.email ? [[member.email.toLowerCase(), member.active] as const] : [])),
+  );
   let hasOwner = team.some((member) => member.active && member.role === "owner");
   const inFile = new Map<string, number>();
 
@@ -58,7 +64,8 @@ async function plan(ctx: Acting, rows: Row[]) {
 
     const { email, role } = person.data;
     const problems: string[] = [];
-    if (onStaff.has(email)) problems.push(`${email} is already on your staff.`);
+    if (onStaff.get(email) === false) problems.push(messages.deactivated(email));
+    else if (onStaff.has(email)) problems.push(`${email} is already on your staff.`);
     else if (inFile.has(email)) problems.push(`${email} is already in this file, on line ${inFile.get(email)}.`);
     else if (role !== "owner" && !hasOwner) problems.push(messages.ownerFirst);
     if (problems.length > 0 || row.extraCells) return { row, problems };
@@ -141,6 +148,7 @@ export async function importStaff(
     if (imported > 0) await pause(INVITE_SPACING_MS);
     const result = await addStaff(ctx, entry.person);
     if (result === "added") imported++;
+    else if (result === "email_deactivated") entry.problems.push(messages.deactivated(entry.person.email));
     else entry.problems.push(result === "email_taken" ? messages.emailTaken : messages.ownerFirst);
   }
   return toReport(planned, imported);

@@ -34,6 +34,7 @@ staff
   id, restaurant_id → restaurants
   kind                  enum(staff, platform_admin) default 'staff'
   email                 text unique null     -- global and case-insensitive (S-30), used for sign-in; null for platform_admin rows
+  -- S-46: can change only while first_signed_in_at is null; a trigger refuses it after, for everyone
   -- S-27: passwordless sign-in (magic link, email code, Google). No password column.
   CHECK (kind = 'platform_admin' OR email IS NOT NULL)
   CHECK (kind = 'staff' OR (email IS NULL AND role = 'owner' AND active))   -- S-28; `AND active` (proposed)

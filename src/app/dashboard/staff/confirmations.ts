@@ -44,17 +44,43 @@ export function deactivateConfirmation(member: {
   displayName: string;
   you: boolean;
 }): Confirmation {
+  // What can and can't be undone (#90): sessions end now, the person can come back.
   return member.you
     ? {
         title: "Deactivate yourself?",
-        description: "You won't be able to sign in.",
+        description:
+          "You'll be signed out at once and won't be able to sign in. Another owner can reactivate you later from this page.",
         confirmLabel: "Deactivate me",
         cancelLabel: "Keep",
       }
     : {
         title: `Deactivate ${member.displayName}?`,
-        description: "They won't be able to sign in.",
+        description:
+          "They'll be signed out at once and won't be able to sign in. You can reactivate them later from this page.",
         confirmLabel: "Deactivate",
         cancelLabel: "Keep",
       };
+}
+
+/**
+ * Reactivating (#90) follows adding's rules: a second owner login goes over the
+ * standard plan's one, which is said and never blocked (S-26).
+ */
+export function reactivateConfirmation(member: {
+  displayName: string;
+  email: string;
+  role: "owner" | "staff";
+  goesOverOwnerLimit: boolean;
+}): Confirmation {
+  const signsIn = `They'll be able to sign in again with ${member.email}, as ${member.role === "owner" ? "an owner" : "staff"}.`;
+  return {
+    title: `Reactivate ${member.displayName}?`,
+    description:
+      member.role === "owner" && member.goesOverOwnerLimit
+        ? `${signsIn} The standard plan includes one owner login. Reactivating another owner goes over that, but isn't blocked.`
+        : signsIn,
+    confirmLabel: "Reactivate",
+    cancelLabel: "Keep deactivated",
+    tone: "primary",
+  };
 }

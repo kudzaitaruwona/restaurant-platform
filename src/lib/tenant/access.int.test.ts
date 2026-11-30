@@ -583,6 +583,37 @@ const plantDoneItem = async (target: Target) => {
   return id;
 };
 
+/** Colleagues the reactivate and email routes are aimed at, so the fixture's standing holds. */
+const plantedColleaguePrefix = "harness-planted-";
+const plantedColleagues: { id: string; restaurantId: string; email: string; active: boolean }[] = [];
+const plantColleague = async (target: Target, { active }: { active: boolean }) => {
+  // A made-up id or a shadow row, as tried below, is aimed at as it is.
+  if (![fixtures.a.staffId, fixtures.b.staffId].includes(target.staffId)) return target.staffId;
+  const id = crypto.randomUUID();
+  const email = `${plantedColleaguePrefix}${id}@example.test`;
+  await owner.db
+    .insert(staff)
+    .values({ id, restaurantId: target.restaurantId, email, displayName: fixtureName, active });
+  plantedColleagues.push({ id, restaurantId: target.restaurantId, email, active });
+  return id;
+};
+/** Whether the colleagues planted since `mark` in a restaurant are as they were planted. */
+const colleaguesAsPlanted = async (restaurantId: string, mark: number) => {
+  const rows = await Promise.all(
+    plantedColleagues
+      .slice(mark)
+      .filter((colleague) => colleague.restaurantId === restaurantId)
+      .map(async ({ id, email, active }) => {
+        const [row] = await owner.db
+          .select({ active: staff.active, email: staff.email })
+          .from(staff)
+          .where(eq(staff.id, id));
+        return row.email === email && row.active === active;
+      }),
+  );
+  return rows.every(Boolean);
+};
+
 const routes: TenantRoute[] = [
   {
     name: "GET /api/staff/[staffId]",
@@ -623,6 +654,33 @@ const routes: TenantRoute[] = [
         request(`/api/staff/${target.staffId}/deactivate`, { method: "POST" }),
         staffParams(target),
       ),
+  },
+  {
+    // On a deactivated colleague planted for each call (#90): the fixture stays active.
+    name: "POST /api/staff/[staffId]/reactivate",
+    ownerOnly: true,
+    call: async (target) => {
+      const staffId = await plantColleague(target, { active: false });
+      return (await import("@/app/api/staff/[staffId]/reactivate/route")).POST(
+        request(`/api/staff/${staffId}/reactivate`, { method: "POST" }),
+        staffParams({ ...target, staffId }),
+      );
+    },
+  },
+  {
+    // On a colleague planted for each call (#90), who has never signed in.
+    name: "POST /api/staff/[staffId]/email",
+    ownerOnly: true,
+    call: async (target) => {
+      const staffId = await plantColleague(target, { active: true });
+      return (await import("@/app/api/staff/[staffId]/email/route")).POST(
+        request(`/api/staff/${staffId}/email`, {
+          method: "POST",
+          body: form({ email: `${plantedColleaguePrefix}${crypto.randomUUID()}@example.test` }),
+        }),
+        staffParams({ ...target, staffId }),
+      );
+    },
   },
   {
     name: "POST /api/staff/[staffId]/role",
@@ -1852,6 +1910,7 @@ afterAll(async () => {
     .where(inArray(categories.name, [fixtureName, harnessCategory]));
   // Restaurants created here stay behind: one with an owner can't lose it (S-26).
   await owner.db.delete(staff).where(like(staff.email, `${addedEmailPrefix}%`));
+  await owner.db.delete(staff).where(like(staff.email, `${plantedColleaguePrefix}%`));
   await owner.db.delete(staffAuthUser).where(
     inArray(
       staffAuthUser.email,
@@ -2137,6 +2196,7 @@ describe("cross-tenant access", () => {
       const kitchenMark = plantedKitchenItems.length;
       const sessionMark = plantedSessions.length;
       const closedSessionMark = plantedClosedSessions.length;
+      const colleagueMark = plantedColleagues.length;
 
       const status = await statusOf(() => route.call(fixtures.b));
 
@@ -2158,6 +2218,7 @@ describe("cross-tenant access", () => {
       expect(await kitchenItemsAsPlanted(fixtures.b.restaurantId, kitchenMark)).toBe(true);
       expect(await sessionsStillOpen(fixtures.b.restaurantId, sessionMark)).toBe(true);
       expect(await sessionsStillClosed(fixtures.b.restaurantId, closedSessionMark)).toBe(true);
+      expect(await colleaguesAsPlanted(fixtures.b.restaurantId, colleagueMark)).toBe(true);
     },
   );
 
@@ -2294,6 +2355,7 @@ describe("owner-only routes", () => {
       const mark = planted.length;
       const periodMark = plantedPeriods.length;
       const closureMark = plantedClosures.length;
+      const colleagueMark = plantedColleagues.length;
 
       expect(await statusOf(() => route.call(fixtures.a))).toBe(403);
       expect(storage.calls).toBe(stored);
@@ -2307,6 +2369,7 @@ describe("owner-only routes", () => {
       expect(await periodStanding(fixtures.a.periodId)).toEqual(aPeriod);
       expect(await unremoved(fixtures.a.restaurantId, periodMark)).toBe(true);
       expect(await closuresUnremoved(fixtures.a.restaurantId, closureMark)).toBe(true);
+      expect(await colleaguesAsPlanted(fixtures.a.restaurantId, colleagueMark)).toBe(true);
     },
   );
 
@@ -3226,10 +3289,13 @@ describe("a platform admin inside restaurant A", () => {
   it.each(routes.map((route) => [route.name, route] as const))(
     "%s: gets a 404 or 403 on restaurant B's resource and changes nothing",
     async (_name, route) => {
+      const colleagueMark = plantedColleagues.length;
+
       expect([403, 404]).toContain(await statusOf(() => route.call(fixtures.b)));
 
       expect(await displayName(fixtures.b.staffId)).toBe(fixtureName);
       expect(await standing(fixtures.b.staffId)).toEqual(untouched);
+      expect(await colleaguesAsPlanted(fixtures.b.restaurantId, colleagueMark)).toBe(true);
     },
   );
 
