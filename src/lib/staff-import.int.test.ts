@@ -85,6 +85,23 @@ describe("previewStaffImport", () => {
     expect(await listStaff(tenant)).toHaveLength(1);
   });
 
+  it("points a deactivated colleague's row to Reactivate instead (#90)", async () => {
+    const tenant = await newRestaurant();
+    const leaver = email();
+    await owner.db.insert(staff).values({
+      restaurantId: tenant.restaurantId,
+      email: leaver,
+      displayName: "Leaver",
+      active: false,
+    });
+
+    const preview = report(await previewStaffImport(tenant, `email,name,role\n${leaver},Leaver,staff`));
+
+    expect(preview.rows.map((row) => row.problems)).toEqual([
+      [`${leaver} is deactivated on your staff: reactivate them on the Staff page instead.`],
+    ]);
+  });
+
   it("says in the preview that a second owner goes over the plan's one owner login, without blocking it", async () => {
     const tenant = await newRestaurant();
     const csv = `email,name,role\n${email()},Second owner,owner\n${email()},Staff,staff`;
