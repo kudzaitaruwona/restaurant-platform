@@ -8,12 +8,12 @@ import { parsePhoneNumberFromString, validatePhoneNumberLength } from "libphonen
  * none of it reaches a client bundle.
  *
  * A number typed with + or 00 is read as international. One typed without them is
- * read two ways when it begins with the chosen country code: as a national number
- * (the code is part of it) or as the whole international number (the code was typed
- * out). It is accepted only when exactly one reading is a real number; when both
- * are or neither is, it is refused with a request for + and the country code, and is
- * never rewritten, because a message and its manage link must not go to a guessed
- * number.
+ * read two ways when it begins with the chosen country code (after any leading
+ * zeros): as a national number (the code is part of it) or as the whole international
+ * number (the code was typed out). It is accepted only when the readings that are
+ * real numbers are all the same number; when they differ or none is, it is refused
+ * with a request for + and the country code, and is never rewritten, because a
+ * message and its manage link must not go to a guessed number.
  */
 
 export type PhoneProblem = "phone" | "phoneShort" | "phoneLong" | "phoneCountry";
@@ -55,8 +55,6 @@ function check(international: string): Candidate {
   return { problem: "phone" };
 }
 
-const problemOf = (candidate: Candidate): PhoneProblem => ("problem" in candidate ? candidate.problem : "phone");
-
 /** `typed` read in the country of `countryCode` (263, +263 or 00263) when it says none of its own. */
 export function readPhone(countryCode: string, typed: string): PhoneReading {
   const text = typed.trim();
@@ -72,24 +70,33 @@ export function readPhone(countryCode: string, typed: string): PhoneReading {
 
   const digits = text.replace(/\D/g, "");
   const significant = digits.replace(/^0+/, "");
-  const typedCode = significant.startsWith(code);
-  // Left alone, the library itself drops a code it finds at the front when that makes
-  // the number fit; that guess is the one to avoid, so such numbers are read both ways here.
-  const national = typedCode
-    ? [`+${code}${digits.replace(/^0/, "")}`, `+${code}${digits}`].map(check)
-    : [parsePhoneNumberFromString(text, { defaultCallingCode: code })]
-        .map((p) => (p?.isValid() ? check(p.number) : check(`+${code}${digits.replace(/^0/, "")}`)));
-  const asNational = national.find((c) => "e164" in c) ?? national[0];
-  const whole = significant === "" ? undefined : check(`+${significant}`);
-  const wholeIsNumber = whole !== undefined && "e164" in whole;
+  // The library's reading in the chosen country follows that country's own trunk rules
+  // (Italy keeps its leading 0). A 0 dropped only by us, which the library wouldn't
+  // drop, is never a number to accept: it only says why the input was refused.
+  const parsed = parsePhoneNumberFromString(text, { defaultCallingCode: code });
+  const dropped = check(`+${code}${digits.replace(/^0/, "")}`);
+  const national: Candidate = parsed?.isValid()
+    ? check(parsed.number)
+    : { problem: "e164" in dropped ? "phoneCountry" : dropped.problem };
 
-  if ("e164" in asNational) {
-    // Both readings are numbers, and only the guest knows which was meant.
-    if (typedCode && wholeIsNumber) return { kind: "refused", problem: "phoneCountry" };
-    return { kind: "number", e164: asNational.e164 };
+  if (!significant.startsWith(code)) {
+    if ("e164" in national) return { kind: "number", e164: national.e164 };
+    // Not a number here, but a real one in another country: ask for its + and code.
+    const whole = significant === "" ? undefined : check(`+${significant}`);
+    if (whole !== undefined && "e164" in whole) return { kind: "refused", problem: "phoneCountry" };
+    return { kind: "refused", problem: national.problem };
   }
-  if (typedCode && wholeIsNumber) return { kind: "number", e164: whole.e164 };
-  // Not a number here, but a real one in another country: ask for its + and code.
-  if (wholeIsNumber || typedCode) return { kind: "refused", problem: "phoneCountry" };
-  return { kind: "refused", problem: problemOf(asNational) };
+
+  // It begins with the code, so it reads two ways: national (the code is part of it;
+  // read with the code kept too, as the library itself drops a code it finds at the
+  // front when that makes the number fit) or the whole number with the code typed out.
+  const numbers = new Set(
+    [national, check(`+${code}${digits}`), check(`+${significant}`)].flatMap((c) => ("e164" in c ? [c.e164] : [])),
+  );
+  // Two different numbers, or none: only the guest knows which was meant.
+  if (numbers.size !== 1) return { kind: "refused", problem: "phoneCountry" };
+  const [e164] = numbers;
+  // No Zimbabwean number begins 263, so one typed without a + isn't given the code twice (#88).
+  if (code === "263" && e164.startsWith("+263263")) return { kind: "refused", problem: "phoneCountry" };
+  return { kind: "number", e164 };
 }
