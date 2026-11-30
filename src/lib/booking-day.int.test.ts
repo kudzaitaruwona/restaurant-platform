@@ -74,6 +74,7 @@ const auditOf = (restaurantId: string) =>
   owner.db.select().from(auditLog).where(eq(auditLog.restaurantId, restaurantId));
 
 const iso = (value: Date) => value.toISOString();
+const MINUTE = 60_000;
 
 const blockedBehind = (holder: number) =>
   vi.waitFor(
@@ -292,6 +293,100 @@ describe("two actions at once", () => {
 
     expect(rowCount).toBe(0);
     expect((await rowOf(booking.id)).status).toBe("seated");
+  });
+});
+
+// --- when seat and no-show are open (#106) ----------------------------------
+
+describe("the seat and no-show window, on the restaurant's clock", () => {
+  const second = 1_000;
+  const seven = new Date(SEVEN).getTime();
+
+  it("seat opens 60 minutes before the start: refused a second earlier, done at the minute", async () => {
+    const { restaurantId, booking } = await oneBooking();
+
+    // 17:59:59 in Harare for a 19:00 booking.
+    const early = await seatBooking(actor(restaurantId), booking.id, new Date(seven - 60 * MINUTE - second));
+
+    expect(early).toEqual({ outcome: "too_early", to: "seated", from: "18:00" });
+    expect(await rowOf(booking.id)).toEqual(booking);
+
+    expect(await seatBooking(actor(restaurantId), booking.id, new Date(seven - 60 * MINUTE))).toEqual({
+      outcome: "done",
+    });
+    expect((await rowOf(booking.id)).status).toBe("seated");
+  });
+
+  it("no-show opens at the start: refused a second before, done at the minute", async () => {
+    const { restaurantId, booking } = await oneBooking();
+
+    const early = await markNoShow(actor(restaurantId), booking.id, new Date(seven - second));
+
+    expect(early).toEqual({ outcome: "too_early", to: "no_show", from: "19:00" });
+    expect(await rowOf(booking.id)).toEqual(booking);
+
+    expect(await markNoShow(actor(restaurantId), booking.id, new Date(seven))).toEqual({ outcome: "done" });
+    expect((await rowOf(booking.id)).status).toBe("no_show");
+  });
+
+  it("in Los Angeles, a 00:30 booking can be seated from 23:30 the night before, and says so on another day", async () => {
+    const { restaurantId, tableIds } = await bookableRestaurant(owner.db, { timezone: "America/Los_Angeles" });
+    // 00:30 on Friday 6 Nov in Los Angeles (UTC-8).
+    const start = new Date("2026-11-06T08:30:00Z");
+    const [booking] = await owner.db
+      .insert(bookings)
+      .values(aBooking(restaurantId, tableIds[0], iso(start), "2026-11-06T10:15:00Z"))
+      .returning();
+    const seat = (at: number) => seatBooking(actor(restaurantId), booking.id, new Date(at));
+    const opens = start.getTime() - 60 * MINUTE;
+
+    // Noon on Wednesday 4 Nov there, then 23:29:59 on Thursday.
+    expect(await seat(new Date("2026-11-04T20:00:00Z").getTime())).toEqual({
+      outcome: "too_early",
+      to: "seated",
+      from: "23:30 on Thu 5 Nov",
+    });
+    expect(await seat(opens - second)).toEqual({ outcome: "too_early", to: "seated", from: "23:30" });
+    expect(await markNoShow(actor(restaurantId), booking.id, new Date(start.getTime() - second))).toEqual({
+      outcome: "too_early",
+      to: "no_show",
+      from: "00:30",
+    });
+    expect(await seat(opens)).toEqual({ outcome: "done" });
+  });
+
+  it("without a test's instant, the database's own clock decides", async () => {
+    const { restaurantId, tableIds } = await bookableRestaurant(owner.db, {
+      tables: [{ capacity: 2 }, { capacity: 2 }, { capacity: 2 }, { capacity: 2 }],
+    });
+    const fromNow = (minutes: number) => new Date(Date.now() + minutes * MINUTE).toISOString();
+    const [soon, later, starting, started] = await owner.db
+      .insert(bookings)
+      .values([
+        aBooking(restaurantId, tableIds[0], fromNow(30), fromNow(120)),
+        aBooking(restaurantId, tableIds[1], fromNow(90), fromNow(180)),
+        aBooking(restaurantId, tableIds[2], fromNow(5), fromNow(95)),
+        aBooking(restaurantId, tableIds[3], fromNow(-5), fromNow(85)),
+      ])
+      .returning();
+    const who = actor(restaurantId);
+
+    expect(await seatBooking(who, soon.id)).toEqual({ outcome: "done" });
+    expect(await seatBooking(who, later.id)).toMatchObject({ outcome: "too_early", to: "seated" });
+    expect(await markNoShow(who, starting.id)).toMatchObject({ outcome: "too_early", to: "no_show" });
+    expect(await markNoShow(who, started.id)).toEqual({ outcome: "done" });
+    expect((await rowOf(later.id)).status).toBe("confirmed");
+    expect((await rowOf(starting.id)).status).toBe("confirmed");
+  });
+
+  it("a refusal writes no audit entry, even for a platform admin", async () => {
+    const { restaurantId, booking } = await oneBooking();
+    const admin = { ...actor(restaurantId), platformAdminId: crypto.randomUUID() };
+
+    await seatBooking(admin, booking.id, new Date(seven - 2 * 60 * MINUTE));
+    await markNoShow(admin, booking.id, new Date(seven - MINUTE));
+
+    expect(await auditOf(restaurantId)).toEqual([]);
   });
 });
 
@@ -620,6 +715,36 @@ describe("the day view", () => {
 
     expect(await lateOf("2026-11-06T17:29:59Z")).toEqual({ Waiting: false, Seated: false });
     expect(await lateOf("2026-11-06T17:30:00Z")).toEqual({ Waiting: true, Seated: false });
+  });
+
+  it("says until when Seat and No-show are closed, on the restaurant's clock, to the second (#106)", async () => {
+    const { restaurantId, tableIds } = await bookableRestaurant(owner.db, { tables: [{ capacity: 2 }, { capacity: 2 }] });
+    await owner.db.insert(bookings).values([
+      at(restaurantId, tableIds[0], SEVEN, QUARTER_TO_NINE, "Waiting"),
+      { ...at(restaurantId, tableIds[1], SEVEN, QUARTER_TO_NINE, "Seated"), status: "seated" as const },
+    ]);
+    const windowsAt = async (when: string) =>
+      Object.fromEntries(
+        (await getDayView({ restaurantId }, date, new Date(when))).groups
+          .flatMap((g) => g.rows)
+          .map((r) => [r.guestName, [r.seatFrom, r.noShowFrom]]),
+      );
+
+    // The day before, 17:59:59, 18:00 and 19:00 in Harare.
+    expect(await windowsAt("2026-11-05T06:00:00Z")).toEqual({ Waiting: ["18:00", "19:00"], Seated: [null, null] });
+    expect(await windowsAt("2026-11-06T15:59:59Z")).toEqual({ Waiting: ["18:00", "19:00"], Seated: [null, null] });
+    expect(await windowsAt("2026-11-06T16:00:00Z")).toEqual({ Waiting: [null, "19:00"], Seated: [null, null] });
+    expect(await windowsAt("2026-11-06T17:00:00Z")).toEqual({ Waiting: [null, null], Seated: [null, null] });
+  });
+
+  it("names the day when Seat opens on the one before, in Los Angeles", async () => {
+    const { restaurantId, tableIds } = await bookableRestaurant(owner.db, { timezone: "America/Los_Angeles" });
+    // 00:30 on Friday 6 Nov there.
+    await owner.db.insert(bookings).values(at(restaurantId, tableIds[0], "2026-11-06T08:30:00Z", "2026-11-06T10:15:00Z", "Night owl"));
+
+    const [row] = (await getDayView({ restaurantId }, date, new Date("2026-11-05T20:00:00Z"))).groups.flatMap((g) => g.rows);
+
+    expect([row.time, row.seatFrom, row.noShowFrom]).toEqual(["00:30", "23:30 on Thu 5 Nov", "00:30"]);
   });
 
   it("carries the phone and note the buttons and rows need", async () => {

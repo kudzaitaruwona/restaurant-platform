@@ -64,6 +64,8 @@ const row = (time: string, overrides: Partial<DayRow> = {}): DayRow => ({
   willMessage: false,
   source: "online",
   late: false,
+  seatFrom: null,
+  noShowFrom: null,
   confirmationFailed: false,
   ...overrides,
 });
