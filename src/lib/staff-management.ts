@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { restaurants, staff, staffInvites, staffRole } from "@/db/schema";
 import { APP_NAME, staffInviteEmail } from "@/lib/auth/email";
@@ -11,7 +11,7 @@ import {
   TOO_MANY_INVITES,
 } from "@/lib/invites";
 import { type TenantContext, type TenantTransaction, withTenant } from "@/lib/tenant";
-import { type Acting, recordAudit } from "@/lib/tenant/audit";
+import { type Acting, recordAdminAction, recordAudit } from "@/lib/tenant/audit";
 
 export { INVITES_PER_HOUR } from "@/lib/invites";
 
@@ -43,9 +43,11 @@ export const messages = {
 
 const role = z.enum(staffRole.enumValues, messages.role);
 
+// Lower case, so one inbox can't hold two logins under the unique index.
+const email = z.string(messages.email).trim().toLowerCase().pipe(z.email(messages.email));
+
 const newStaffForm = z.object({
-  // Lower case, so one inbox can't hold two logins under the unique index.
-  email: z.string(messages.email).trim().toLowerCase().pipe(z.email(messages.email)),
+  email,
   displayName: z
     .string(messages.displayName)
     .trim()
@@ -68,8 +70,15 @@ export const parseNewStaff = (form: FormData) =>
 export const parseRole = (form: FormData) =>
   parsed(role.safeParse(form.get("role")));
 
+export const parseEmail = (form: FormData) =>
+  parsed(email.safeParse(form.get("email")));
+
 const constraintOf = (error: unknown) =>
   (error as { cause?: { constraint?: unknown } } | null)?.cause?.constraint;
+
+const isEmailTaken = (constraint: unknown) =>
+  // An exact match can trip the first, a match in another case only the second.
+  constraint === "staff_email_unique" || constraint === "staff_email_lower_unique";
 
 async function reportingLastOwner(change: () => Promise<StaffChange>) {
   try {
@@ -125,6 +134,22 @@ export async function listStaff(ctx: Pick<Acting, "restaurantId">) {
 export const countOwnerLogins = (team: Awaited<ReturnType<typeof listStaff>>) =>
   team.filter((member) => member.active && member.role === "owner").length;
 
+async function hasActiveOwner(tx: TenantTransaction, ctx: Acting) {
+  const [owner] = await tx
+    .select({ id: staff.id })
+    .from(staff)
+    .where(
+      and(
+        eq(staff.restaurantId, ctx.restaurantId),
+        eq(staff.kind, "staff"),
+        eq(staff.role, "owner"),
+        eq(staff.active, true),
+      ),
+    )
+    .limit(1);
+  return owner !== undefined;
+}
+
 /**
  * A restaurant's first staff record is its owner (S-26). Only a platform admin
  * who has entered can get here with no owner yet. Once there is one, the
@@ -133,24 +158,12 @@ export const countOwnerLogins = (team: Awaited<ReturnType<typeof listStaff>>) =>
 export async function addStaff(
   ctx: Acting,
   person: NewStaff,
-): Promise<"added" | "email_taken" | "needs_owner_first"> {
+): Promise<"added" | "email_taken" | "email_deactivated" | "needs_owner_first"> {
   let added: Awaited<ReturnType<typeof startInvite>> | undefined;
   try {
     const outcome = await withTenant(ctx, async (tx) => {
-      if (person.role !== "owner") {
-        const [owner] = await tx
-          .select({ id: staff.id })
-          .from(staff)
-          .where(
-            and(
-              eq(staff.restaurantId, ctx.restaurantId),
-              eq(staff.kind, "staff"),
-              eq(staff.role, "owner"),
-              eq(staff.active, true),
-            ),
-          )
-          .limit(1);
-        if (!owner) return "needs_owner_first";
+      if (person.role !== "owner" && !(await hasActiveOwner(tx, ctx))) {
+        return "needs_owner_first";
       }
 
       const [created] = await tx
@@ -170,12 +183,22 @@ export async function addStaff(
     if (added) await sendInvite(ctx, added);
     return outcome;
   } catch (error) {
-    const constraint = constraintOf(error);
-    // An exact match can trip the first, a match in another case only the second.
-    if (constraint === "staff_email_unique" || constraint === "staff_email_lower_unique") {
-      return "email_taken";
-    }
-    throw error;
+    if (!isEmailTaken(constraintOf(error))) throw error;
+    // Someone deactivated here is reactivated, not added again (#90). Anyone
+    // else's email can't be told apart: RLS hides other restaurants' staff.
+    const [here] = await withTenant(ctx, (tx) =>
+      tx
+        .select({ active: staff.active })
+        .from(staff)
+        .where(
+          and(
+            eq(staff.restaurantId, ctx.restaurantId),
+            eq(staff.kind, "staff"),
+            sql`lower(${staff.email}) = lower(${person.email})`,
+          ),
+        ),
+    );
+    return here?.active === false ? "email_deactivated" : "email_taken";
   }
 }
 
@@ -197,6 +220,77 @@ export async function deactivateStaff(ctx: Acting, staffId: string) {
       return "done";
     }),
   );
+}
+
+/**
+ * Lets a deactivated colleague sign in again (#90), with the rules adding has:
+ * while the restaurant has no active owner only an owner comes back, and a
+ * second owner login is over the soft limit but never blocked (S-26). Their old
+ * sessions went when they were deactivated, so nothing comes back with them.
+ */
+export async function reactivateStaff(
+  ctx: Acting,
+  staffId: string,
+): Promise<"done" | "not_found" | "needs_owner_first"> {
+  return withTenant(ctx, async (tx) => {
+    const [member] = await tx
+      .select({ role: staff.role })
+      .from(staff)
+      .where(and(managed(ctx, staffId), eq(staff.active, false)))
+      .for("update");
+    if (!member) return "not_found";
+    if (member.role !== "owner" && !(await hasActiveOwner(tx, ctx))) {
+      return "needs_owner_first";
+    }
+
+    await tx.update(staff).set({ active: true }).where(managed(ctx, staffId));
+    await recordAudit(tx, ctx, {
+      action: "staff.reactivated",
+      entityType: "staff",
+      entityId: staffId,
+      details: { role: member.role },
+    });
+    return "done";
+  });
+}
+
+/**
+ * Fixes a mistyped email (#90), only for someone who has never signed in: once
+ * they have, the email is who they are. Postgres holds that rule (trigger
+ * staff_email_fixed_once_signed_in); the read here only says which refusal.
+ * Not on spec 01's audit list, so audited for an entered admin only, as a
+ * rename is (S-28).
+ */
+export async function changeStaffEmail(
+  ctx: Acting,
+  staffId: string,
+  to: string,
+): Promise<"done" | "not_found" | "joined" | "email_taken"> {
+  try {
+    return await withTenant(ctx, async (tx) => {
+      const [member] = await tx
+        .select({ email: staff.email, joined: staff.firstSignedInAt })
+        .from(staff)
+        .where(managed(ctx, staffId))
+        .for("update");
+      if (!member) return "not_found";
+      if (member.joined) return "joined";
+      if (member.email === to) return "done";
+
+      await tx.update(staff).set({ email: to }).where(managed(ctx, staffId));
+      await recordAdminAction(tx, ctx, {
+        action: "staff.email_change",
+        entityType: "staff",
+        entityId: staffId,
+      });
+      return "done";
+    });
+  } catch (error) {
+    const constraint = constraintOf(error);
+    if (isEmailTaken(constraint)) return "email_taken";
+    if (constraint === "staff_email_fixed_once_signed_in") return "joined";
+    throw error;
+  }
 }
 
 export async function changeStaffRole(ctx: Acting, staffId: string, to: Role) {

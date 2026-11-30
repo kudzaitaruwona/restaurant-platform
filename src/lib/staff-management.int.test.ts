@@ -10,11 +10,13 @@ import { installFakeServices } from "../../test/integration/fake-services";
 import { inviteLink } from "./auth/email";
 import {
   addStaff,
+  changeStaffEmail,
   changeStaffRole,
   countOwnerLogins,
   deactivateStaff,
   INVITES_PER_HOUR,
   listStaff,
+  reactivateStaff,
   resendInvite,
 } from "./staff-management";
 
@@ -158,6 +160,20 @@ describe("adding staff", () => {
     expect(await addStaff(ctx, details)).toBe("email_taken");
   });
 
+  it("refuses a deactivated colleague's email, saying so, so they can be reactivated instead (#90)", async () => {
+    const ctx = await newRestaurant();
+    const details = person();
+    await addStaff(ctx, details);
+    const [leaver] = await listStaff(ctx).then((team) =>
+      team.filter((member) => member.email === details.email),
+    );
+    await deactivateStaff(ctx, leaver.id);
+
+    expect(await addStaff(ctx, { ...details, email: details.email.toUpperCase() })).toBe(
+      "email_deactivated",
+    );
+  });
+
   it("refuses an email already in use, in any restaurant, and writes nothing", async () => {
     const [mine, theirs] = [await newRestaurant(), await newRestaurant()];
     const details = person();
@@ -226,6 +242,159 @@ describe("deactivating staff", () => {
 
     expect(await deactivateStaff(ctx, shadow.id)).toBe("not_found");
     expect(await changeStaffRole(ctx, shadow.id, "staff")).toBe("not_found");
+  });
+});
+
+describe("reactivating staff (#90)", () => {
+  it("lets a deactivated colleague sign in again, with an audit entry", async () => {
+    const ctx = await newRestaurant();
+    const colleague = await addColleague(ctx);
+    await deactivateStaff(ctx, colleague);
+
+    expect(await reactivateStaff(ctx, colleague)).toBe("done");
+
+    const [row] = await owner.db.select().from(staff).where(eq(staff.id, colleague));
+    expect(row.active).toBe(true);
+    expect(await auditEntries(ctx.restaurantId, "staff.reactivated")).toMatchObject([
+      { actorId: ctx.staffId, entityType: "staff", entityId: colleague, details: { role: "staff" } },
+    ]);
+  });
+
+  it("brings an owner back as an owner, over the soft limit without blocking (S-26)", async () => {
+    const ctx = await newRestaurant();
+    const second = await addColleague(ctx, "owner");
+    await deactivateStaff(ctx, second);
+
+    expect(await reactivateStaff(ctx, second)).toBe("done");
+
+    expect(countOwnerLogins(await listStaff(ctx))).toBe(2);
+  });
+
+  it("is refused for someone who is active, and writes nothing", async () => {
+    const ctx = await newRestaurant();
+    const colleague = await addColleague(ctx);
+
+    expect(await reactivateStaff(ctx, colleague)).toBe("not_found");
+
+    expect(await auditEntries(ctx.restaurantId, "staff.reactivated")).toEqual([]);
+  });
+
+  it("takes only an owner while the restaurant has no active owner, as adding does", async () => {
+    // Only reachable by hand (or an entered admin): the last-owner trigger keeps an owner otherwise.
+    const { restaurantId, staffId } = await newRestaurant();
+    const [formerOwner, colleague] = await owner.db
+      .insert(staff)
+      .values(
+        (["owner", "staff"] as const).map((role) => ({
+          restaurantId,
+          email: `${crypto.randomUUID()}@example.test`,
+          displayName: `Former ${role}`,
+          role,
+          active: false,
+        })),
+      )
+      .returning({ id: staff.id });
+    // Past the last-owner trigger, for this transaction only.
+    await owner.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.update(staff).set({ active: false }).where(eq(staff.id, staffId));
+    });
+    const ctx = { restaurantId, staffId, role: "owner" as const };
+
+    expect(await reactivateStaff(ctx, colleague.id)).toBe("needs_owner_first");
+    expect(await reactivateStaff(ctx, formerOwner.id)).toBe("done");
+    expect(await reactivateStaff(ctx, colleague.id)).toBe("done");
+  });
+
+  it("can't reach another restaurant's staff", async () => {
+    const [mine, theirs] = [await newRestaurant(), await newRestaurant()];
+    const stranger = await addColleague(theirs);
+    await deactivateStaff(theirs, stranger);
+
+    expect(await reactivateStaff(mine, stranger)).toBe("not_found");
+
+    const [row] = await owner.db.select().from(staff).where(eq(staff.id, stranger));
+    expect(row.active).toBe(false);
+  });
+});
+
+describe("editing an email (#90)", () => {
+  const joined = (staffId: string) =>
+    owner.db.update(staff).set({ firstSignedInAt: new Date() }).where(eq(staff.id, staffId));
+  const emailOf = async (staffId: string) =>
+    (await owner.db.select({ email: staff.email }).from(staff).where(eq(staff.id, staffId)))[0]
+      .email;
+
+  it("fixes the email of someone who has never signed in", async () => {
+    const ctx = await newRestaurant();
+    const colleague = await addColleague(ctx);
+    const fixed = `${crypto.randomUUID()}@example.test`;
+
+    expect(await changeStaffEmail(ctx, colleague, fixed)).toBe("done");
+
+    expect(await emailOf(colleague)).toBe(fixed);
+  });
+
+  it("fixes a deactivated person's too, so they can be reactivated at the right address", async () => {
+    const ctx = await newRestaurant();
+    const colleague = await addColleague(ctx);
+    await deactivateStaff(ctx, colleague);
+    const fixed = `${crypto.randomUUID()}@example.test`;
+
+    expect(await changeStaffEmail(ctx, colleague, fixed)).toBe("done");
+
+    expect(await emailOf(colleague)).toBe(fixed);
+  });
+
+  it("is refused once they have signed in, and changes nothing", async () => {
+    const ctx = await newRestaurant();
+    const colleague = await addColleague(ctx);
+    const before = await emailOf(colleague);
+    await joined(colleague);
+
+    expect(await changeStaffEmail(ctx, colleague, `${crypto.randomUUID()}@example.test`)).toBe(
+      "joined",
+    );
+
+    expect(await emailOf(colleague)).toBe(before);
+  });
+
+  it("refuses an email someone has, in any restaurant", async () => {
+    const [mine, theirs] = [await newRestaurant(), await newRestaurant()];
+    const colleague = await addColleague(mine);
+
+    expect(await changeStaffEmail(mine, colleague, `${theirs.staffId}@EXAMPLE.test`)).toBe(
+      "email_taken",
+    );
+  });
+
+  it("can't reach another restaurant's staff", async () => {
+    const [mine, theirs] = [await newRestaurant(), await newRestaurant()];
+    const stranger = await addColleague(theirs);
+    const before = await emailOf(stranger);
+
+    expect(await changeStaffEmail(mine, stranger, `${crypto.randomUUID()}@example.test`)).toBe(
+      "not_found",
+    );
+
+    expect(await emailOf(stranger)).toBe(before);
+  });
+
+  it("is held by Postgres: nobody can change a joined person's email, the table's owner included", async () => {
+    const ctx = await newRestaurant();
+    await joined(ctx.staffId);
+    const change = sql`update staff set email = ${`${crypto.randomUUID()}@example.test`}
+      where id = ${ctx.staffId}`;
+
+    await expect(
+      app.db.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('app.restaurant_id', ${ctx.restaurantId}, true)`);
+        return tx.execute(change);
+      }),
+    ).rejects.toMatchObject({ cause: { constraint: "staff_email_fixed_once_signed_in" } });
+    await expect(owner.db.execute(change)).rejects.toMatchObject({
+      cause: { constraint: "staff_email_fixed_once_signed_in" },
+    });
   });
 });
 
