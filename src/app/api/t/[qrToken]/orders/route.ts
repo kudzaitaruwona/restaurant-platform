@@ -10,7 +10,7 @@ const headers = { "cache-control": "no-store" };
  */
 const MAX_ORDER_BYTES = 48 * 1024;
 
-const refuse = (error: string, status: number, extra?: Record<string, string>) =>
+const refuse = (error: string, status: number, extra?: Record<string, unknown>) =>
   Response.json({ error, ...extra }, { status, headers });
 
 /**
@@ -18,7 +18,9 @@ const refuse = (error: string, status: number, extra?: Record<string, string>) =
  * approval, no code. The token in the path is the only tenant input, and the
  * body carries only the item, quantity, note and name, the session the page joined,
  * which is checked, never written to by id, and the submission's id (`request`).
- * Prices are worked out on the server. A submission sent again, under the same
+ * Prices are worked out on the server; the ones the guest saw (`seen`) are only
+ * compared with them, and an order is refused if any has changed (#96), with the
+ * prices now so the page can show them. A submission sent again, under the same
  * `request`, is answered with the order it placed (#84). Uncached and outside
  * /t/, because the proxy keeps every write off the cached menu (S-32). What it
  * costs to ask is bounded before anything else.
@@ -55,6 +57,16 @@ export async function POST(request: Request, { params }: RouteContext<"/api/t/[q
     }
     case "unavailable":
       return refuse("Sorry, that item isn't available right now.", 409, { code: "unavailable", item: result.item });
+    case "price_changed": {
+      const [one] = result.lines;
+      return refuse(
+        result.lines.length === 1
+          ? `The price of ${one.name} has changed to ${one.seen}. Check your order, then place it again.`
+          : `Prices have changed: ${result.lines.map(({ name, seen }) => `${name} is now ${seen}`).join(", ")}. Check your order, then place it again.`,
+        409,
+        { code: "price_changed", lines: result.lines.map(({ item, price, seen }) => ({ item, price, seen })) },
+      );
+    }
     case "rate_limited":
       return Response.json(
         { error: "That's a lot of orders at once. Wait a few minutes, or ask a member of staff." },

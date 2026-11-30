@@ -1421,19 +1421,30 @@ const postScan = async (
     { params: Promise.resolve({ qrToken }) },
   );
 
+/**
+ * An order of one dish, as the page sends it with the price it shows: an
+ * `orderingRestaurant`'s stew. The fixtures' prices move with the routes tested
+ * here, so a refusal for the price is answered as the guest would (#96): shown
+ * the price now, they place it again.
+ */
 const postOrder = async (
   qrToken: string,
   fields: Record<string, string>,
   init?: { query?: string; headers?: Record<string, string> },
-) =>
-  (await import("@/app/api/t/[qrToken]/orders/route")).POST(
-    request(`/api/t/${qrToken}/orders${init?.query ?? ""}`, {
-      method: "POST",
-      headers: init?.headers,
-      body: new URLSearchParams(fields),
-    }),
-    { params: Promise.resolve({ qrToken }) },
-  );
+) => {
+  const send = async (seen: string) =>
+    (await import("@/app/api/t/[qrToken]/orders/route")).POST(
+      request(`/api/t/${qrToken}/orders${init?.query ?? ""}`, {
+        method: "POST",
+        headers: init?.headers,
+        body: new URLSearchParams({ seen, ...fields }),
+      }),
+      { params: Promise.resolve({ qrToken }) },
+    );
+  const first = await send("$8.00 · ZiG 210");
+  const refused = first.status === 409 && (await first.clone().json());
+  return refused && refused.code === "price_changed" ? send(refused.lines[0].seen) : first;
+};
 
 /**
  * Puts the fixture restaurants' orders an hour further back, so the tests that
