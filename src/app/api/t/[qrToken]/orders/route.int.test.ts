@@ -5,6 +5,7 @@ import {
   exchangeRates,
   menuItems,
   orders,
+  restaurants,
   specials,
   tableSessions,
 } from "@/db/schema";
@@ -24,8 +25,8 @@ import { POST } from "./route";
 /**
  * Placing an order from a table's page (spec 06), as its script posts it: the
  * item, a quantity, a note and the customer's name, plus the session the page
- * joined, and nothing that says what anything costs. Against a real Postgres as
- * app_tenant.
+ * joined, and the price the guest saw (#96), which is only compared, never
+ * charged. Against a real Postgres as app_tenant.
  */
 const owner = openOwnerDatabase();
 
@@ -55,6 +56,9 @@ const post = (qrToken: string, fields: Record<string, string>) =>
     { params: Promise.resolve({ qrToken }) },
   );
 
+/** What the fixture's $8 stew shows at 26.2 under `both`: every price the guest saw. */
+const STEW = "$8.00 · ZiG 210";
+
 /** A restaurant with a joined session, and a way to order from it. */
 async function seated(options?: Parameters<typeof orderingRestaurant>[1]) {
   const restaurant = await orderingRestaurant(owner.db, options);
@@ -63,6 +67,7 @@ async function seated(options?: Parameters<typeof orderingRestaurant>[1]) {
     post(restaurant.qrToken, {
       item: restaurant.itemId,
       quantity: "2",
+      seen: STEW,
       name: "Tariro",
       session,
       ...fields,
@@ -231,6 +236,7 @@ describe("a submission sent again (#84)", () => {
       for (let n = 0; n < lines; n++) {
         body.append("item", itemId);
         body.append("quantity", "1");
+        body.append("seen", STEW);
       }
       return POST(new Request(`http://localhost/api/t/${qrToken}/orders`, { method: "POST", body }), {
         params: Promise.resolve({ qrToken }),
@@ -269,7 +275,7 @@ describe("a submission sent again (#84)", () => {
 
     for (const response of [
       await theirs.order({ request: id, session: mine.session }),
-      await post(qrToken, { item: mine.itemId, quantity: "2", name: "T", session: mine.session, request: id }),
+      await post(qrToken, { item: mine.itemId, quantity: "2", seen: STEW, name: "T", session: mine.session, request: id }),
     ]) {
       expect(response.status).toBe(409);
       expect((await response.json()).code).toBe("session_changed");
@@ -283,6 +289,242 @@ describe("a submission sent again (#84)", () => {
     const { order, restaurantId } = await seated();
     expect((await order({ request: "again" })).status).toBe(400);
     expect(await ordersOf(restaurantId)).toEqual([]);
+  });
+});
+
+describe("a price that changed since the guest saw it (#96)", () => {
+  const changed = async (response: Response) => {
+    expect(response.status).toBe(409);
+    const body = await response.json();
+    expect(body.code).toBe("price_changed");
+    return body;
+  };
+  const nothingWritten = async (restaurantId: string) => {
+    expect(await ordersOf(restaurantId)).toEqual([]);
+    expect(await linesOf(owner.db, restaurantId)).toEqual([]);
+  };
+
+  it("refuses the order, writing nothing, and says what the price is now", async () => {
+    const { order, restaurantId, itemId } = await seated();
+    await owner.db.update(menuItems).set({ priceUsd: "12" }).where(eq(menuItems.id, itemId));
+
+    const body = await changed(await order());
+
+    expect(body.lines).toEqual([{ item: itemId, price: "$12.00 · ZiG 320", seen: "$12.00 · ZiG 320" }]);
+    expect(body.error).toBe(
+      "The price of Beef stew has changed to $12.00 · ZiG 320. Check your order, then place it again.",
+    );
+    await nothingWritten(restaurantId);
+  });
+
+  it("places it, at that price, once the guest has been shown the price now", async () => {
+    const { order, restaurantId, itemId } = await seated();
+    await owner.db.update(menuItems).set({ priceUsd: "12" }).where(eq(menuItems.id, itemId));
+    await order();
+
+    expect((await order({ seen: "$12.00 · ZiG 320" })).status).toBe(201);
+    expect((await linesOf(owner.db, restaurantId))[0].line).toMatchObject({
+      unitPriceUsd: "12",
+      unitPriceZig: "320",
+    });
+  });
+
+  it.each([
+    ["both", STEW, true],
+    ["usd_primary", STEW, true],
+    ["zig_primary", STEW, true],
+    ["zig_only", "ZiG 210", true],
+    ["usd_only", "$8.00", false],
+  ] as const)(
+    "under %s, counts a calculated price moved by a new rate only where the menu shows it",
+    async (mode, seen, refused) => {
+      const { order, restaurantId, staffId } = await seated();
+      await owner.db.update(restaurants).set({ currencyMode: mode }).where(eq(restaurants.id, restaurantId));
+      expect((await order({ seen, request: request() })).status).toBe(201);
+      await owner.db.insert(exchangeRates).values({ restaurantId, setBy: staffId, usdToZig: "40" });
+
+      const response = await order({ seen });
+
+      if (refused) {
+        await changed(response);
+        expect(await linesOf(owner.db, restaurantId)).toHaveLength(1);
+      } else {
+        // The guest was shown dollars only, and pays what they saw; the ZiG is frozen at today's rate.
+        expect(response.status).toBe(201);
+        const lines = (await linesOf(owner.db, restaurantId)).map(({ line }) => line.unitPriceZig).sort();
+        expect(lines).toEqual(["210", "320"]);
+      }
+    },
+  );
+
+  it("names the layout the guest saw, not the menu's, as the same price", async () => {
+    const { order, restaurantId } = await seated();
+    await owner.db.update(restaurants).set({ currencyMode: "zig_primary" }).where(eq(restaurants.id, restaurantId));
+
+    // "ZiG 210" above "$8.00" is the same two prices: dollars first in what the page sends.
+    expect((await order({ seen: STEW })).status).toBe(201);
+  });
+
+  it("refuses an order once the currencies shown have changed", async () => {
+    const { order, restaurantId } = await seated();
+    await owner.db.update(restaurants).set({ currencyMode: "usd_only" }).where(eq(restaurants.id, restaurantId));
+    expect((await changed(await order())).lines[0].seen).toBe("$8.00");
+
+    await owner.db.update(restaurants).set({ currencyMode: "both" }).where(eq(restaurants.id, restaurantId));
+    expect((await changed(await order({ seen: "$8.00" }))).lines[0].seen).toBe(STEW);
+    await nothingWritten(restaurantId);
+  });
+
+  it("refuses an order when a special has started, or ended, since", async () => {
+    const { order, restaurantId, itemId } = await seated();
+    const [{ id: specialId }] = await owner.db
+      .insert(specials)
+      .values({ restaurantId, menuItemId: itemId, title: "Stew day", specialPriceUsd: "6" })
+      .returning({ id: specials.id });
+    expect((await changed(await order())).lines[0]).toMatchObject({ seen: "$6.00 · ZiG 160" });
+
+    expect((await order({ seen: "$6.00 · ZiG 160" })).status).toBe(201);
+    await owner.db.update(specials).set({ active: false }).where(eq(specials.id, specialId));
+    expect((await changed(await order({ seen: "$6.00 · ZiG 160" }))).lines[0]).toMatchObject({ seen: STEW });
+    expect(await linesOf(owner.db, restaurantId)).toHaveLength(1);
+  });
+
+  it("shows the cart's own price in `price`: the menu's first line, under a primary mode", async () => {
+    const { order, restaurantId, itemId } = await seated();
+    await owner.db.update(restaurants).set({ currencyMode: "usd_primary" }).where(eq(restaurants.id, restaurantId));
+    await owner.db.update(menuItems).set({ priceUsd: "12" }).where(eq(menuItems.id, itemId));
+
+    expect((await changed(await order())).lines).toEqual([
+      { item: itemId, price: "$12.00", seen: "$12.00 · ZiG 320" },
+    ]);
+  });
+
+  it("refuses the whole order, naming every changed dish and only those", async () => {
+    const { restaurantId, itemId, categoryId, qrToken, session } = await seated();
+    const [{ id: rice }, { id: soup }] = await owner.db
+      .insert(menuItems)
+      .values([
+        { restaurantId, categoryId, name: "Rice", priceUsd: "3" },
+        { restaurantId, categoryId, name: "Soup", priceUsd: "4" },
+      ])
+      .returning({ id: menuItems.id });
+    await owner.db.update(menuItems).set({ priceUsd: "12" }).where(eq(menuItems.id, itemId));
+    await owner.db.update(menuItems).set({ priceUsd: "5" }).where(eq(menuItems.id, soup));
+    const body = new URLSearchParams();
+    for (const [item, seen] of [
+      [itemId, STEW],
+      [rice, "$3.00 · ZiG 80"],
+      [soup, "$4.00 · ZiG 110"],
+    ]) {
+      body.append("item", item);
+      body.append("quantity", "1");
+      body.append("seen", seen);
+    }
+    body.set("name", "Tariro");
+    body.set("session", session);
+
+    const answer = await changed(
+      await POST(new Request(`http://localhost/api/t/${qrToken}/orders`, { method: "POST", body }), {
+        params: Promise.resolve({ qrToken }),
+      }),
+    );
+
+    expect(answer.lines).toEqual([
+      { item: itemId, price: "$12.00 · ZiG 320", seen: "$12.00 · ZiG 320" },
+      { item: soup, price: "$5.00 · ZiG 140", seen: "$5.00 · ZiG 140" },
+    ]);
+    expect(answer.error).toBe(
+      "Prices have changed: Beef stew is now $12.00 · ZiG 320, Soup is now $5.00 · ZiG 140. Check your order, then place it again.",
+    );
+    await nothingWritten(restaurantId);
+  });
+
+  it("refuses a new submission's id like any order: only a placed one is answered whatever the price", async () => {
+    const { order, restaurantId, itemId } = await seated();
+    const placed = request();
+    await order({ request: placed });
+    await owner.db.update(menuItems).set({ priceUsd: "12" }).where(eq(menuItems.id, itemId));
+
+    expect((await order({ request: placed })).status).toBe(201);
+    await changed(await order({ request: request() }));
+    expect(await linesOf(owner.db, restaurantId)).toHaveLength(1);
+  });
+
+  it.each([
+    ["no price seen", { seen: "" }],
+    ["a price seen of 101 characters", { seen: "$".repeat(101) }],
+  ])("is a 400 for %s, and writes nothing", async (_what, fields) => {
+    const { order, restaurantId } = await seated();
+
+    const response = await order(fields);
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe("Reload the page, then place your order.");
+    await nothingWritten(restaurantId);
+  });
+
+  it("is a 400 for a page that sends no prices: one opened before they were sent", async () => {
+    const { qrToken, itemId, session, restaurantId } = await seated();
+    const response = await post(qrToken, { item: itemId, quantity: "1", name: "T", session });
+
+    expect(response.status).toBe(400);
+    await nothingWritten(restaurantId);
+  });
+
+  describe("compares with the very prices it freezes", () => {
+    it("refuses an order that waited behind a price change on the session", async () => {
+      const { order, restaurantId, itemId, session } = await seated();
+
+      let answer: Promise<Response> | undefined;
+      await owner.db.transaction(async (tx) => {
+        await tx.execute(sql`select 1 from table_sessions where id = ${session} for update`);
+        const [{ pid }] = (await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)).rows;
+        answer = order();
+        await vi.waitFor(
+          async () => {
+            const { rows } = await owner.db.execute(sql`
+              select 1 from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))`);
+            expect(rows).toHaveLength(1);
+          },
+          { timeout: 5_000, interval: 20 },
+        );
+        await tx.update(menuItems).set({ priceUsd: "12" }).where(eq(menuItems.id, itemId));
+      });
+
+      await changed(await answer!);
+      await nothingWritten(restaurantId);
+    });
+
+    it("freezes the price the guest saw while a change is still uncommitted, and keeps it after", async () => {
+      const { order, restaurantId, itemId } = await seated();
+
+      await owner.db.transaction(async (tx) => {
+        await tx.update(menuItems).set({ priceUsd: "12" }).where(eq(menuItems.id, itemId));
+        expect((await order()).status).toBe(201);
+      });
+
+      expect((await linesOf(owner.db, restaurantId))[0].line.unitPriceUsd).toBe("8");
+    });
+
+    it("never freezes a price other than the one sent, with the price moving under the orders", async () => {
+      const { order, restaurantId, itemId } = await seated();
+      const flips = (async () => {
+        for (let n = 0; n < 8; n++) {
+          await owner.db
+            .update(menuItems)
+            .set({ priceUsd: n % 2 === 0 ? "12" : "8" })
+            .where(eq(menuItems.id, itemId));
+        }
+      })();
+
+      const answers = await Promise.all(Array.from({ length: 8 }, () => order()));
+      await flips;
+
+      for (const answer of answers) expect([201, 409]).toContain(answer.status);
+      for (const { line } of await linesOf(owner.db, restaurantId)) {
+        expect(line).toMatchObject({ unitPriceUsd: "8", unitPriceZig: "210" });
+      }
+    });
   });
 });
 
@@ -317,14 +559,15 @@ describe("POST /api/t/[qrToken]/orders", () => {
       .returning({ id: menuItems.id });
 
     const body = new URLSearchParams();
-    for (const [item, quantity, note] of [
-      [itemId, "2", "no onions"],
-      [rice, "1", ""],
-      [itemId, "1", "extra gravy"],
+    for (const [item, quantity, note, seen] of [
+      [itemId, "2", "no onions", STEW],
+      [rice, "1", "", "$3.00 · ZiG 80"],
+      [itemId, "1", "extra gravy", STEW],
     ]) {
       body.append("item", item);
       body.append("quantity", quantity);
       body.append("note", note);
+      body.append("seen", seen);
     }
     body.set("name", "Tariro");
     body.set("session", session);
@@ -368,8 +611,10 @@ describe("POST /api/t/[qrToken]/orders", () => {
     const body = new URLSearchParams([
       ["item", itemId],
       ["quantity", "1"],
+      ["seen", STEW],
       ["item", gone],
       ["quantity", "1"],
+      ["seen", "$3.00 · ZiG 80"],
       ["name", "Tariro"],
       ["session", session],
     ]);
@@ -411,6 +656,7 @@ describe("POST /api/t/[qrToken]/orders", () => {
       body.append("item", itemId);
       body.append("quantity", "1");
       body.append("note", "é".repeat(200));
+      body.append("seen", STEW);
     }
 
     const response = await POST(
@@ -447,7 +693,7 @@ describe("POST /api/t/[qrToken]/orders", () => {
     const { order, restaurantId, itemId } = await seated();
     await owner.db.update(menuItems).set({ priceZig: "199" }).where(eq(menuItems.id, itemId));
 
-    await order();
+    await order({ seen: "$8.00 · ZiG 199" });
 
     expect((await linesOf(owner.db, restaurantId))[0].line).toMatchObject({
       unitPriceUsd: "8",
@@ -463,7 +709,7 @@ describe("POST /api/t/[qrToken]/orders", () => {
       .values({ restaurantId, menuItemId: itemId, title: "Stew day", specialPriceUsd: "6" })
       .returning({ id: specials.id });
 
-    await order();
+    await order({ seen: "$6.00 · ZiG 160" });
 
     expect((await linesOf(owner.db, restaurantId))[0].line).toMatchObject({
       specialId,
@@ -498,7 +744,7 @@ describe("POST /api/t/[qrToken]/orders", () => {
   it("stores a currency it can't work out yet as null, as the menu shows it", async () => {
     const { order, restaurantId } = await seated({ rate: null });
 
-    expect((await order()).status).toBe(201);
+    expect((await order({ seen: "$8.00" })).status).toBe(201);
 
     const [{ line, order: placed }] = await linesOf(owner.db, restaurantId);
     expect(placed.rateUsed).toBeNull();
@@ -511,7 +757,7 @@ describe("POST /api/t/[qrToken]/orders", () => {
       .insert(specials)
       .values({ restaurantId, menuItemId: itemId, title: "Stew day", specialPriceUsd: "6" })
       .returning({ id: specials.id });
-    await order();
+    await order({ seen: "$6.00 · ZiG 160" });
     const [before] = await linesOf(owner.db, restaurantId);
 
     await owner.db.update(menuItems).set({ priceUsd: "12" }).where(eq(menuItems.id, itemId));
@@ -581,7 +827,7 @@ describe("POST /api/t/[qrToken]/orders", () => {
     expect(await linesOf(owner.db, restaurantId)).toEqual([]);
 
     await owner.db.update(specials).set({ startsAt: null }).where(eq(specials.id, specialId));
-    expect((await order({ item: bundle })).status).toBe(201);
+    expect((await order({ item: bundle, seen: "$12.00 · ZiG 320" })).status).toBe(201);
     expect((await linesOf(owner.db, restaurantId))[0].line).toMatchObject({
       specialId,
       unitPriceUsd: "12",
@@ -655,7 +901,7 @@ describe("POST /api/t/[qrToken]/orders", () => {
   it("is a 404 for an unknown token, and writes nothing", async () => {
     const { restaurantId, session, itemId } = await seated();
     for (const token of ["no-such-token", mintQrToken(), "\0"]) {
-      const response = await post(token, { item: itemId, quantity: "1", name: "T", session });
+      const response = await post(token, { item: itemId, quantity: "1", seen: STEW, name: "T", session });
       expect(response.status).toBe(404);
     }
     expect(await linesOf(owner.db, restaurantId)).toEqual([]);

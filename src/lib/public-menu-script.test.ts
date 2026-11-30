@@ -105,6 +105,8 @@ async function loadPage(
     /** What the menu now charges for the stew, and whether it still lists it. */
     stewPrice = "$8.00",
     stewListed = true,
+    /** Every price the menu shows for the stew, where that is more than `stewPrice` (#96). */
+    stewSeen = undefined as string | undefined,
   } = {},
 ) {
   const state = {
@@ -179,13 +181,13 @@ async function loadPage(
   });
   Object.defineProperty(document, "activeElement", { get: () => FakeElement.active });
   const addButtons: FakeElement[] = [];
-  const addButton = (id: string, name: string, price = "$8.00") => {
+  const addButton = (id: string, name: string, price = "$8.00", seen?: string) => {
     const left = Object.assign(new FakeElement(), { tagName: "div", className: "left" });
     const row = Object.assign(new FakeElement(), { tagName: "li", children: [left] });
     const button = Object.assign(new FakeElement(), {
       tagName: "button",
       hidden: true,
-      dataset: { item: id, name, price },
+      dataset: { item: id, name, price, ...(seen && { seen }) } as Record<string, string>,
       row,
     });
     addButtons.push(button);
@@ -263,7 +265,7 @@ async function loadPage(
     return { ok: reply.status < 400, status: reply.status, json: async () => reply.json };
   };
   let timer: (() => unknown) | undefined;
-  const stew = addButton("item-stew", "Beef stew", stewPrice);
+  const stew = addButton("item-stew", "Beef stew", stewPrice, stewSeen);
   if (!stewListed) addButtons.splice(addButtons.indexOf(stew), 1);
   const rice = addButton("item-rice", "Rice", "$3.00");
   const soup = addButton("item-soup", "Soup", "$4.00");
@@ -394,6 +396,9 @@ async function loadPage(
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** The prices struck through within an element: a cart line's old price (#96). */
+const struck = (within: FakeElement) => within.find((el) => el.tagName === "s").map((el) => el.textContent);
 
 describe("the table page remembers the customer's name", () => {
   it("stores it for the session it was ordered in", async () => {
@@ -890,14 +895,14 @@ describe("placing the order", () => {
     expect(note.value).toBe("no onions no salt");
   });
 
-  it("sends nothing that says what anything costs", async () => {
+  it("sends nothing that says what anything costs, only the prices the guest was shown, to be compared (#96)", async () => {
     const page = await loadPage(new Map(), "session-1");
     await page.add(page.stew);
 
     await page.placeAs("Tariro");
 
     const body = page.state.requests.find((request) => request.path === "/orders")!.body!;
-    expect([...new Set(body.keys())].sort()).toEqual(["item", "name", "note", "quantity", "request", "session"]);
+    expect([...new Set(body.keys())].sort()).toEqual(["item", "name", "note", "quantity", "request", "seen", "session"]);
   });
 
   it("empties the cart, closes it, and confirms at the top of the tracker that there is nothing to pay on the page", async () => {
@@ -2107,7 +2112,7 @@ describe("a reload after a lost order response keeps the cart and its request id
   });
 
   /** A stored value the page would have written, and what each row below breaks in it. */
-  const line = { id: "item-stew", name: "Beef stew", price: "$8.00", quantity: 1, note: "no onions" };
+  const line = { id: "item-stew", name: "Beef stew", price: "$8.00", seen: "$8.00", quantity: 1, note: "no onions" };
   const valid = {
     token: "some-token",
     session: "session-1",
@@ -2127,6 +2132,7 @@ describe("a reload after a lost order response keeps the cart and its request id
     ["with as many lines as an order can have", { ...valid, lines: manyLines(20) }],
     ["with a note as long as one can be", { ...valid, lines: [{ ...line, note: "x".repeat(200) }] }],
     ["with nothing voided", { ...valid, voids: {} }],
+    ["written before the price seen was kept (#96)", { ...valid, lines: [{ ...line, seen: undefined }] }],
   ])("restores a stored value %s", async (_what, value) => {
     const { tab, page } = await load(value);
 
@@ -2159,6 +2165,8 @@ describe("a reload after a lost order response keeps the cart and its request id
     ["an over-long dish name", { ...valid, lines: [{ ...line, name: "n".repeat(201) }] }],
     ["a price that isn't text", { ...valid, lines: [{ ...line, price: 7 }] }],
     ["an over-long price", { ...valid, lines: [{ ...line, price: "9".repeat(41) }] }],
+    ["a price seen that isn't text", { ...valid, lines: [{ ...line, seen: 7 }] }],
+    ["an over-long price seen", { ...valid, lines: [{ ...line, seen: "9".repeat(101) }] }],
     ["a note that isn't text", { ...valid, lines: [{ ...line, note: null }] }],
     ["an over-long note", { ...valid, lines: [{ ...line, note: "x".repeat(201) }] }],
     ["a quantity of none", { ...valid, lines: [{ ...line, quantity: 0 }] }],
@@ -2281,13 +2289,19 @@ describe("a reload after a lost order response keeps the cart and its request id
     });
   });
 
-  it("shows today's price for a repriced dish, and still sends what was sent", async () => {
+  it("shows today's price for a repriced dish against the one it was sent at, and sends the same submission at today's (#96)", async () => {
     const { tab, first } = await lostThenStored();
     const reloaded = await loadPage(new Map(), "session-1", { tab, stewPrice: "$9.50" });
 
+    expect(struck(reloaded.cart)).toEqual(["$8.00"]);
     expect(reloaded.cartText()).toContain("$9.50");
     await reloaded.placeAs("Tariro");
-    expect(bodies(reloaded)[0].toString()).toBe(bodies(first)[0].toString());
+    // A placed first try is found by its id, whatever the price; one never placed is placed at the price shown.
+    const [lost] = bodies(first);
+    const [retry] = bodies(reloaded);
+    expect(retry.get("seen")).toBe("$9.50");
+    retry.set("seen", "$8.00");
+    expect(retry.toString()).toBe(lost.toString());
   });
 
   it("keeps a dish no longer on the menu in the cart, so a replay still matches what was placed", async () => {
@@ -2338,5 +2352,100 @@ describe("a reload after a lost order response keeps the cart and its request id
     await reloaded.tick();
 
     expect(reloaded.confirmation.textContent).toContain("1 × Dish 1");
+  });
+});
+
+describe("a price that changed since the guest saw it (#96)", () => {
+  const bodies = (page: Awaited<ReturnType<typeof loadPage>>) =>
+    page.state.requests.filter((request) => request.path === "/orders").map((request) => request.body!);
+  const lineOf = (page: Awaited<ReturnType<typeof loadPage>>, name: string) =>
+    page.cart.children.find((row) => row.find((el) => el.className === "name")[0]?.textContent === name)!;
+  const repriced = (lines: { item: string; price: string; seen: string }[], error = "The price of Beef stew has changed to $12.00. Check your order, then place it again.") => ({
+    status: 409,
+    json: { error, code: "price_changed", lines },
+  });
+
+  it("sends every price each line was shown at", async () => {
+    const page = await loadPage(new Map(), "session-1", { stewSeen: "$8.00 · ZiG 210" });
+    await page.add(page.stew);
+    await page.add(page.rice);
+
+    await page.placeAs("Tariro");
+
+    expect(bodies(page)[0].getAll("seen")).toEqual(["$8.00 · ZiG 210", "$3.00"]);
+  });
+
+  it("keeps the cart, strikes the old price through beside the new one, and says why", async () => {
+    const page = await loadPage(new Map(), "session-1");
+    await page.add(page.stew);
+    await page.add(page.stew);
+    await page.add(page.rice);
+    page.state.orderReply = repriced([{ item: "item-stew", price: "$12.00", seen: "$12.00" }]);
+
+    await page.placeAs("Tariro");
+
+    expect(page.quantities()).toEqual({ "Beef stew": 2, Rice: 1 });
+    expect(struck(lineOf(page, "Beef stew"))).toEqual(["$8.00"]);
+    expect(lineOf(page, "Beef stew").textContent).toContain("was $8.00 now $12.00 each");
+    expect(struck(lineOf(page, "Rice"))).toEqual([]);
+    expect(page.form.hidden).toBe(false);
+    expect(page.error.textContent).toBe("The price of Beef stew has changed to $12.00. Check your order, then place it again.");
+    expect(page.confirmation.textContent).toBe("");
+  });
+
+  it("places it at the new price only when Place order is tapped again", async () => {
+    const page = await loadPage(new Map(), "session-1");
+    await page.add(page.stew);
+    page.state.orderReply = repriced([{ item: "item-stew", price: "$12.00", seen: "$12.00" }]);
+    await page.placeAs("Tariro");
+    expect(bodies(page)).toHaveLength(1);
+
+    page.state.orderReply = undefined;
+    await page.placeAs("Tariro");
+
+    expect(bodies(page)[1].getAll("seen")).toEqual(["$12.00"]);
+    expect(page.cart.children).toHaveLength(0);
+    expect(page.confirmation.textContent).toContain("Ordered:");
+  });
+
+  it("shows every price the menu shows when only the second one moved", async () => {
+    const page = await loadPage(new Map(), "session-1", { stewSeen: "$8.00 · ZiG 210" });
+    await page.add(page.stew);
+    page.state.orderReply = repriced(
+      [{ item: "item-stew", price: "$8.00", seen: "$8.00 · ZiG 320" }],
+      "The price of Beef stew has changed to $8.00 · ZiG 320. Check your order, then place it again.",
+    );
+
+    await page.placeAs("Tariro");
+
+    expect(struck(page.cart)).toEqual(["$8.00 · ZiG 210"]);
+    expect(page.cartText()).toContain("$8.00 · ZiG 320");
+  });
+
+  it("adds the dish at its new price after the refusal, on the open page", async () => {
+    const page = await loadPage(new Map(), "session-1");
+    await page.add(page.stew);
+    page.state.orderReply = repriced([{ item: "item-stew", price: "$12.00", seen: "$12.00" }]);
+    await page.placeAs("Tariro");
+    await page.buttonLabelled("Remove").dispatch("click");
+
+    await page.add(page.stew);
+
+    expect(page.cartText()).toContain("$12.00");
+    expect(struck(page.cart)).toEqual([]);
+    page.state.orderReply = undefined;
+    await page.placeAs("Tariro");
+    expect(bodies(page)[1].getAll("seen")).toEqual(["$12.00"]);
+  });
+
+  it("doesn't keep a cart refused for its price over a reload: it was answered", async () => {
+    const tab = new Map<string, string>();
+    const page = await loadPage(new Map(), "session-1", { tab });
+    await page.add(page.stew);
+    page.state.orderReply = repriced([{ item: "item-stew", price: "$12.00", seen: "$12.00" }]);
+
+    await page.placeAs("Tariro");
+
+    expect(tab.has("order-pending:some-token")).toBe(false);
   });
 });

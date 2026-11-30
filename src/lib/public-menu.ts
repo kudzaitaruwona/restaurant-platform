@@ -6,7 +6,13 @@ import { html, trusted } from "@/lib/html";
 import { getMenu, type Menu } from "@/lib/menu";
 import { menuTag } from "@/lib/menu-cache";
 import { photoUrls } from "@/lib/photo-urls";
-import { type PromotionSlot, priceDisplay, promotionDisplay } from "@/lib/pricing";
+import {
+  type PromotionSlot,
+  priceDisplay,
+  pricesNow,
+  promotionDisplay,
+  shownPrices,
+} from "@/lib/pricing";
 import { type PublicTokenKind, resolvePublicToken } from "@/lib/tenant/public";
 
 /**
@@ -166,6 +172,7 @@ body:has(.order:not([hidden])){overflow:hidden}
 .cl+.cl{border-top:1px solid var(--line)}
 .ctop{display:flex;justify-content:space-between;gap:12px}
 .cprice{flex:none;font-weight:600;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cprice s{display:block}.cprice:has(s){color:var(--attention-ink)}
 .crow{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
 .stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
 .step{display:grid;place-items:center;width:44px;height:44px;border:0;background:none;color:var(--ink);font-size:20px;line-height:1;cursor:pointer;touch-action:manipulation}
@@ -241,6 +248,8 @@ export const ORDER_SCRIPT = `(() => {
   const feedList = $("tracker-list");
   const feedState = $("tracker-state");
   const adds = [...document.querySelectorAll("button[data-item]")];
+  // Every price the menu shows for a dish (#96).
+  const seenOf = (button) => button.dataset.seen || button.dataset.price || "";
   const make = (tag, text, className) => {
     const element = document.createElement(tag);
     if (text !== undefined) element.textContent = text;
@@ -312,7 +321,7 @@ export const ORDER_SCRIPT = `(() => {
         request,
         name: fields.name.value.trim(),
         voids: voidsBefore,
-        lines: cart.map((line) => ({ id: line.id, name: line.name, price: line.price, quantity: line.quantity, note: line.note })),
+        lines: cart.map((line) => ({ id: line.id, name: line.name, price: line.price, seen: line.seen, quantity: line.quantity, note: line.note })),
       }));
     } catch {}
   };
@@ -328,7 +337,7 @@ export const ORDER_SCRIPT = `(() => {
     const ok = value && typeof value === "object" && value.token === token && value.session === session
       && text(value.request, 64) && value.request && text(value.name, 100)
       && Array.isArray(value.lines) && value.lines.length > 0 && value.lines.length <= 20
-      && value.lines.every((line) => line && text(line.id, 64) && text(line.name, 200) && text(line.price, 40) && text(line.note, 200)
+      && value.lines.every((line) => line && text(line.id, 64) && text(line.name, 200) && text(line.price, 40) && text(line.seen || "", 100) && text(line.note, 200)
         && Number.isInteger(line.quantity) && line.quantity >= 1 && line.quantity <= 20)
       && new Set(value.lines.map((line) => line.id)).size === value.lines.length
       && value.voids && typeof value.voids === "object" && Object.values(value.voids).every((n) => Number.isInteger(n) && n >= 0);
@@ -383,7 +392,11 @@ export const ORDER_SCRIPT = `(() => {
       const row = make("li", undefined, "cl");
       const top = make("div", undefined, "ctop");
       top.append(make("span", line.name, "name"));
-      if (line.price) top.append(make("span", line.price + (line.quantity > 1 ? " each" : ""), "cprice"));
+      // Changed since the guest saw it (#96): then, struck, over now.
+      const cost = make("span", undefined, "cprice");
+      if (line.was) cost.append(make("span", "was ", "sr"), make("s", line.was), make("span", " now ", "sr"));
+      cost.append(make("span", (line.was ? line.seen : line.price) + (line.quantity > 1 ? " each" : "")));
+      if (line.price) top.append(cost);
       const change = (by, label) => {
         const button = make("button", by < 0 ? "\\u2212" : "+", "step");
         button.type = "button";
@@ -510,7 +523,10 @@ export const ORDER_SCRIPT = `(() => {
     if (!value || request || cart.length > 0) return;
     cart = value.lines.map((line) => {
       const button = adds.find((other) => other.dataset.item === line.id);
-      return Object.assign(line, button ? { name: button.dataset.name, price: button.dataset.price || "" } : {}, { from: session });
+      const seen = line.seen || line.price;
+      const now = button ? { name: button.dataset.name, price: button.dataset.price || "", seen: seenOf(button) } : {};
+      // Repriced since: struck against what was sent, and sent at today's (#96).
+      return Object.assign(line, { seen }, now, { was: line.seen && now.seen !== undefined && now.seen !== seen ? seen : "", from: session });
     });
     request = value.request;
     asked = session;
@@ -554,7 +570,7 @@ export const ORDER_SCRIPT = `(() => {
     const line = cart.find((other) => other.id === button.dataset.item);
     if (line) line.quantity = Math.min(20, line.quantity + 1);
     else if (cart.length >= 20) return fail("An order can have up to 20 different items.");
-    else cart.push({ id: button.dataset.item, name: button.dataset.name, price: button.dataset.price || "", quantity: 1, note: "", from: ended ? null : session });
+    else cart.push({ id: button.dataset.item, name: button.dataset.name, price: button.dataset.price || "", seen: seenOf(button), quantity: 1, note: "", from: ended ? null : session });
     error.textContent = "";
     clearRefusal();
     confirmed.replaceChildren();
@@ -624,6 +640,7 @@ export const ORDER_SCRIPT = `(() => {
         body.append("item", line.id);
         body.append("quantity", String(line.quantity));
         body.append("note", line.note);
+        body.append("seen", line.seen);
       }
       body.set("name", name);
       body.set("session", to || "");
@@ -650,6 +667,14 @@ export const ORDER_SCRIPT = `(() => {
       if (answer.code === "session_changed") {
         await join().catch(() => {});
         keepCart();
+      }
+      if (answer.code === "price_changed") {
+        // Today's prices, the old struck, to be placed again (#96).
+        for (const moved of answer.lines || []) {
+          for (const line of cart) if (line.id === moved.item) Object.assign(line, { was: line.seen, price: moved.price, seen: moved.seen });
+          for (const button of adds) if (button.dataset.item === moved.item) Object.assign(button.dataset, { price: moved.price, seen: moved.seen });
+        }
+        draw();
       }
       if (answer.code === "unavailable") {
         // The item is sold out: out of the cart, and its Add can't be pressed on this open page (#87).
@@ -745,14 +770,25 @@ const thumbnail = ({ photoKey }: Item) =>
 const PLUS = trusted('<svg class="icon"><use href="#i-plus"/></svg>');
 
 /**
+ * Every price the menu shows for an item now, as an order sends it back to be
+ * compared (#96): left off where it is the cart's own price, as under one line.
+ */
+const seenPrices = (item: Item, { currencyMode, pricing }: Menu, price: string) => {
+  const { usd, zig } = pricesNow(item, item.special, pricing);
+  const seen = shownPrices({ usd, zig: zig?.amount ?? null }, currencyMode);
+  return seen !== price && html` data-seen="${seen}"`;
+};
+
+/**
  * Hidden until the script has joined the table's session: without JavaScript, or
  * with a code that no longer works, the page is the plain menu. Only on an item
- * that can be ordered now; the order endpoint checks again.
+ * that can be ordered now; the order endpoint checks again, prices included.
  */
-const addButton = (item: Item, menu: Menu, ordering: boolean) =>
-  ordering &&
-  item.available &&
-  html`<button type="button" class="add" data-item="${item.id}" data-name="${item.name}" data-price="${shownPrice(item, menu)}" hidden>${PLUS}Add<span class="sr"> ${item.name}</span></button>`;
+const addButton = (item: Item, menu: Menu, ordering: boolean) => {
+  if (!ordering || !item.available) return false;
+  const price = shownPrice(item, menu);
+  return html`<button type="button" class="add" data-item="${item.id}" data-name="${item.name}" data-price="${price}"${seenPrices(item, menu, price)} hidden>${PLUS}Add<span class="sr"> ${item.name}</span></button>`;
+};
 
 /** Photo on the left; name and description, then price and Add on the right (S-41). */
 const itemRow = (item: Item, menu: Menu, ordering: boolean) => html`<li${!item.available && html` class="sold-out"`}>
