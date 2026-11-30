@@ -28,9 +28,14 @@ afterAll(async () => {
 const MINUTE = 60_000;
 const fromNow = (minutes: number) => new Date(Date.now() + minutes * MINUTE).toISOString();
 
+/**
+ * 45 minutes away, under a 30-minute cancel cutoff: the guest may still cancel and
+ * staff may already seat (from 60 minutes before, #106). Under the default
+ * 120-minute cutoff the two never overlap; a cutoff under 60 minutes lets them.
+ */
 async function aBookingToFightOver() {
-  const { restaurantId, tableIds } = await bookableRestaurant(owner.db);
-  const row = aBooking(restaurantId, tableIds[0], fromNow(300), fromNow(390));
+  const { restaurantId, tableIds } = await bookableRestaurant(owner.db, { rules: { guestCancelCutoffMinutes: 30 } });
+  const row = aBooking(restaurantId, tableIds[0], fromNow(45), fromNow(135));
   const [{ id }] = await owner.db.insert(bookings).values(row).returning({ id: bookings.id });
   return {
     id,

@@ -25,6 +25,14 @@ export function bookingActionResponse(outcome: ActionOutcome, request: Request, 
       { status: 409 },
     );
   }
+  if (outcome.outcome === "too_early") {
+    return Response.json(
+      {
+        error: `${action} isn't possible yet: this booking can be ${statusWords[outcome.to]} from ${outcome.from}.`,
+      },
+      { status: 409 },
+    );
+  }
   if (outcome.outcome === "table_taken") {
     return Response.json(
       { error: "Another booking was just made on this table, right after this one. Try Finish again." },

@@ -21,18 +21,16 @@ import { closuresOnDay } from "@/lib/booking-closures";
 import {
   dbErrorOf,
   countryCodeMessage,
-  bareNumber,
   carriesCountry,
   DEFAULT_COUNTRY_CODE,
   isCountryCode,
-  refinePhone,
+  phoneOf,
   firstTableToTake,
   isInsideClosure,
   MAX_HOLD_MS,
   noNul,
   readDayInputs,
   readRules,
-  toE164,
 } from "@/lib/bookings";
 import { queueBookingConfirmed } from "@/lib/notifications";
 import { mintQrToken } from "@/lib/qr-token";
@@ -83,12 +81,11 @@ const staffRequest = z
   })
   // The code box matters only to a number that doesn't say its own country.
   .superRefine(({ countryCode, phone }, ctx) => {
-    const number = bareNumber(phone);
-    if (number === "" || carriesCountry(number) || isCountryCode(countryCode)) return;
+    if (phone.trim() === "" || carriesCountry(phone) || isCountryCode(countryCode)) return;
     ctx.addIssue({ code: "custom", path: ["countryCode"], message: countryCodeMessage });
   })
-  .transform(({ countryCode, phone, note, whatsapp, tableId, ...rest }) => {
-    const e164 = bareNumber(phone) === "" ? null : toE164(countryCode, phone);
+  .transform(({ countryCode, phone, note, whatsapp, tableId, ...rest }, ctx) => {
+    const e164 = phoneOf(countryCode, phone, ctx, true);
     return {
       ...rest,
       tableId: tableId || undefined,
@@ -97,8 +94,7 @@ const staffRequest = z
       // Consent is the guest's to give: a number alone doesn't carry it *(proposed)*.
       whatsappOptIn: e164 !== null && whatsapp === "on",
     };
-  })
-  .superRefine(({ phone }, ctx) => refinePhone(phone, ctx));
+  });
 
 export type StaffRequest = z.output<typeof staffRequest>;
 
