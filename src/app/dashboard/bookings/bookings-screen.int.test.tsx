@@ -21,6 +21,8 @@ vi.mock("next/navigation", async (original) => ({
 
 // Inside the day view's window around today, which the restaurant's zone decides.
 const day = addDays(localToday(new Date(), "Africa/Harare"), 5);
+/** Yesterday: its 19:00 bookings have started, so Seat and No-show are open (#106). */
+const started = addDays(localToday(new Date(), "Africa/Harare"), -1);
 const owner = openOwnerDatabase();
 beforeAll(() => {
   vi.stubEnv("DATABASE_URL", testDatabaseSettings().connectionString);
@@ -33,7 +35,7 @@ afterAll(async () => {
 const render = async (date?: string) =>
   renderToStaticMarkup(await BookingsScreen({ searchParams: Promise.resolve(date ? { date } : {}) }));
 
-async function dayWith(rows: Partial<typeof bookings.$inferInsert>[]) {
+async function dayWith(rows: Partial<typeof bookings.$inferInsert>[], on = day) {
   const { restaurantId, tableIds } = await bookableRestaurant(owner.db, {
     tables: Array.from({ length: Math.max(rows.length, 1) }, () => ({ capacity: 4 })),
   });
@@ -41,7 +43,7 @@ async function dayWith(rows: Partial<typeof bookings.$inferInsert>[]) {
   if (rows.length === 0) return;
   await owner.db.insert(bookings).values(
     rows.map((row, index) => ({
-      ...aBooking(restaurantId, tableIds[index], `${day}T17:00:00Z`, `${day}T18:45:00Z`),
+      ...aBooking(restaurantId, tableIds[index], `${on}T17:00:00Z`, `${on}T18:45:00Z`),
       ...row,
     })),
   );
@@ -65,9 +67,9 @@ describe("the day view", () => {
   });
 
   it("offers Seat, No-show and Cancel on a confirmed booking as plain posts, and Finish on a seated one", async () => {
-    await dayWith([{ guestName: "Waiting" }, { guestName: "Eating", status: "seated" }, { guestName: "Gone", status: "no_show" }]);
+    await dayWith([{ guestName: "Waiting" }, { guestName: "Eating", status: "seated" }, { guestName: "Gone", status: "no_show" }], started);
 
-    const html = await render(day);
+    const html = await render(started);
     const actionsOf = (name: string) => {
       const row = html.split(/<li[\s>]/).find((part) => part.includes(name)) ?? "";
       return [...row.matchAll(/<form[^>]*action="\/api\/bookings\/[0-9a-f-]+\/([a-z-]+)"[^>]*method="post"/g)].map((m) => m[1]);
@@ -80,9 +82,9 @@ describe("the day view", () => {
   });
 
   it("keeps Seat in the row and puts No-show and Cancel in its More menu, each submitting its own form", async () => {
-    await dayWith([{ guestName: "Waiting" }]);
+    await dayWith([{ guestName: "Waiting" }], started);
 
-    const row = (await render(day)).split(/<li[\s>]/).find((part) => part.includes("Waiting")) ?? "";
+    const row = (await render(started)).split(/<li[\s>]/).find((part) => part.includes("Waiting")) ?? "";
     const menu = row.slice(row.indexOf('role="menu"'));
 
     expect(row).toContain('aria-label="More for Waiting"');
@@ -177,6 +179,40 @@ describe("the day view", () => {
     expect(row("Gone")).not.toContain("tableId");
   });
 
+  it("before Seat opens, says when instead, and keeps No-show in the menu, disabled, saying when (#106)", async () => {
+    await dayWith([{ guestName: "Coming" }]);
+
+    const row = (await render(day)).split(/<li[\s>]/).find((part) => part.includes("Coming")) ?? "";
+    const noShow = /<button role="menuitem"[^>]*>(?:(?!<\/button>).)*Mark no-show(?:(?!<\/button>).)*<\/button>/.exec(row)?.[0] ?? "";
+
+    expect(row).not.toContain("/seat");
+    expect(row).not.toContain("/no-show");
+    expect(row).toContain("Can seat from 18:00");
+    expect(noShow).toContain('aria-disabled="true"');
+    expect(noShow).not.toContain("form=");
+    expect(noShow).toContain("Can mark from 19:00");
+    // Cancel and Move are not on the clock.
+    expect(row).toContain("/cancel");
+    expect(row).toContain("Move to another table");
+  });
+
+  it("within the hour before the start, offers Seat, and No-show only once it has started (#106)", async () => {
+    const { restaurantId, tableIds } = await bookableRestaurant(owner.db, { tables: [{ capacity: 2 }] });
+    session.tenant = { restaurantId, staffId: crypto.randomUUID(), role: "staff" };
+    const start = new Date(Date.now() + 30 * 60_000);
+    await owner.db.insert(bookings).values({
+      ...aBooking(restaurantId, tableIds[0], start.toISOString(), new Date(start.getTime() + 105 * 60_000).toISOString()),
+      guestName: "Nearly",
+    });
+
+    const row = (await render(localToday(start, "Africa/Harare"))).split(/<li[\s>]/).find((part) => part.includes("Nearly")) ?? "";
+
+    expect(row).toContain("/seat");
+    expect(row).not.toContain("Can seat from");
+    expect(row).not.toContain("/no-show");
+    expect(row).toMatch(/Can mark from \d\d:\d\d/);
+  });
+
   it("says so when no other table is free", async () => {
     await dayWith([{ guestName: "Alone" }]);
     const html = await render(day);
@@ -189,9 +225,9 @@ describe("a confirmation that failed to deliver (spec 05, Delivery status)", () 
   type NotificationStatus = (typeof notifications.$inferSelect)["status"];
 
   /** One booking per entry, each with its booking_confirmed in the given status (or none). */
-  async function dayWithConfirmations(rows: { guestName: string; status?: "confirmed" | "seated"; confirmation?: NotificationStatus }[]) {
+  async function dayWithConfirmations(rows: { guestName: string; status?: "confirmed" | "seated"; confirmation?: NotificationStatus }[], on = day) {
     // A number each: one number may hold only so many upcoming bookings.
-    await dayWith(rows.map(({ guestName, status = "confirmed" }, index) => ({ guestName, status, guestPhone: `+26377123456${index}` })));
+    await dayWith(rows.map(({ guestName, status = "confirmed" }, index) => ({ guestName, status, guestPhone: `+26377123456${index}` })), on);
     const restaurantId = (session.tenant as TenantContext).restaurantId;
     const ours = await owner.db.select({ id: bookings.id, guestName: bookings.guestName }).from(bookings).where(eq(bookings.restaurantId, restaurantId));
     const queued = rows.flatMap(({ guestName, confirmation }) => {
@@ -206,9 +242,9 @@ describe("a confirmation that failed to deliver (spec 05, Delivery status)", () 
   const WARNING = "WhatsApp confirmation failed";
 
   it("shows a warning on the booking, which stays confirmed with every action", async () => {
-    await dayWithConfirmations([{ guestName: "Unreached", confirmation: "failed" }]);
+    await dayWithConfirmations([{ guestName: "Unreached", confirmation: "failed" }], started);
 
-    const row = rowOf(await render(day), "Unreached");
+    const row = rowOf(await render(started), "Unreached");
 
     expect(row).toContain(WARNING);
     expect(row).toMatch(/role="img"[^>]*aria-label="WhatsApp confirmation failed: call the guest"/);

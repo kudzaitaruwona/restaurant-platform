@@ -58,7 +58,8 @@ const rowGrid =
  * service period, with the status actions. Every time on it is the restaurant's.
  * Phones are in the markup only because the viewer is that restaurant's staff.
  * Each row has one main action (Seat or Finish); Move, No-show and Cancel sit
- * behind More, and No-show and Cancel ask first (S-41).
+ * behind More, and No-show and Cancel ask first (S-41). Seat opens an hour before
+ * the start and No-show at it (#106); until then each says when instead.
  */
 export async function BookingsScreen({
   searchParams,
@@ -240,6 +241,8 @@ function BookingRow({ row, moves }: { row: DayRow; moves: MoveTarget[] }) {
   const links = contactLinks(row.phone);
   const closed = row.status === "cancelled" || row.status === "no_show";
   const confirmed = row.status === "confirmed";
+  const canSeat = confirmed && row.seatFrom === null;
+  const canNoShow = confirmed && row.noShowFrom === null;
   const summary = `${row.time}, party of ${row.partySize}`;
   const ids = { noShow: `no-show-${row.id}`, cancel: `cancel-${row.id}`, move: `move-${row.id}` };
   const freed = `${row.guestName}, ${summary} at ${row.table}. Their table is freed.`;
@@ -329,7 +332,10 @@ function BookingRow({ row, moves }: { row: DayRow; moves: MoveTarget[] }) {
             </a>
           </>
         )}
-        {confirmed && (
+        {confirmed && row.seatFrom !== null && (
+          <p className="flex-1 text-caption text-ink-2 md:flex-none md:text-right">Can seat from {row.seatFrom}</p>
+        )}
+        {canSeat && (
           <ActionForm action={`/api/bookings/${row.id}/seat`} className="flex">
             <Button type="submit" variant="soft" size="staff" className="w-full md:min-w-24">
               Seat
@@ -346,7 +352,12 @@ function BookingRow({ row, moves }: { row: DayRow; moves: MoveTarget[] }) {
         {confirmed && (
           <RowMenu label={`More for ${row.guestName}`}>
             <MoveMenuItem dialogId={ids.move} free={moves.length} />
-            <RowMenuItem icon={<UserX />} form={ids.noShow}>
+            <RowMenuItem
+              icon={<UserX />}
+              form={canNoShow ? ids.noShow : undefined}
+              disabled={!canNoShow}
+              hint={canNoShow ? undefined : `Can mark from ${row.noShowFrom}`}
+            >
               Mark no-show
             </RowMenuItem>
             <RowMenuSeparator />
@@ -360,19 +371,21 @@ function BookingRow({ row, moves }: { row: DayRow; moves: MoveTarget[] }) {
       {/* The menu's forms: a refusal shows across the row; empty, they take no room. */}
       {confirmed && (
         <div className="col-span-full">
-          <ActionForm
-            id={ids.noShow}
-            action={`/api/bookings/${row.id}/no-show`}
-            className="pt-2 empty:hidden"
-            confirmation={{
-              title: "Mark as a no-show?",
-              description: freed,
-              confirmLabel: "Mark no-show",
-              cancelLabel: "Keep booking",
-            }}
-          >
-            {null}
-          </ActionForm>
+          {canNoShow && (
+            <ActionForm
+              id={ids.noShow}
+              action={`/api/bookings/${row.id}/no-show`}
+              className="pt-2 empty:hidden"
+              confirmation={{
+                title: "Mark as a no-show?",
+                description: freed,
+                confirmLabel: "Mark no-show",
+                cancelLabel: "Keep booking",
+              }}
+            >
+              {null}
+            </ActionForm>
+          )}
           <ActionForm
             id={ids.cancel}
             action={`/api/bookings/${row.id}/cancel`}

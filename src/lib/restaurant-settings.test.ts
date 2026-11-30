@@ -86,9 +86,6 @@ describe("parseRestaurantSettings", () => {
     ["263 (0)77 123 4567", "+263771234567"],
     ["(0)77 123 4567", "+263771234567"],
     ["0242 123 456", "+263242123456"],
-    ["024 212 345", "+26324212345"],
-    // Local, and beginning as the country code does.
-    ["0263123456", "+263263123456"],
   ])("saves %j in E.164", (typed, stored) => {
     expect(parse({ contactPhone: typed })).toMatchObject({
       data: { contactPhone: stored },
@@ -106,6 +103,13 @@ describe("parseRestaurantSettings", () => {
     "0",
     "00",
     "077123",
+    "024 212 345", // not a number to libphonenumber-js
+    "()", // punctuation only is not blank (#143)
+    "-",
+    "+",
+    "490104567", // begins like a +49 code: ask for the +
+    "0263123456", // local, beginning as the code does: not given it twice (bookings' rule)
+    "263772000",
   ])("refuses the phone number %j", (contactPhone) => {
     expect(parse({ contactPhone })).toMatchObject({ success: false });
   });

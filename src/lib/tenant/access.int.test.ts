@@ -258,8 +258,10 @@ const closuresUnremoved = async (restaurantId: string, mark: number) =>
 /**
  * Bookings the day view actions are aimed at. Each call plants one of its own, in
  * the target's restaurant and on its fixture table: an action can be taken once,
- * so it can't be run again on the same booking. Slots are three hours apart from
- * 2031, so no two holds overlap on the table, and nothing is near a real day list.
+ * so it can't be run again on the same booking. Slots are a day apart from 2021,
+ * so no two holds overlap on the table, and nothing is near a real day list. They
+ * are in the past so that Seat and No-show are open for them (#106), and a day
+ * apart because Finishing one that old stretches its hold to the 960-minute cap.
  */
 const plantedBookingPrefix = "Harness booking ";
 type BookingStatus = typeof bookings.$inferSelect.status;
@@ -267,7 +269,7 @@ const plantedBookings: { id: string; restaurantId: string; status: BookingStatus
 let bookingSlot = 0;
 const plantBooking = async (target: Target, status: BookingStatus) => {
   const id = crypto.randomUUID();
-  const starts = Date.UTC(2031, 0, 1) + bookingSlot++ * 3 * 3_600_000;
+  const starts = Date.UTC(2021, 0, 1) + bookingSlot++ * 24 * 3_600_000;
   await owner.db.insert(bookings).values({
     ...aBooking(
       target.restaurantId,
