@@ -32,6 +32,14 @@ export type DayRow = {
   /** Confirmed and not seated 30 minutes after its start: staff decide (spec 04). */
   late: boolean;
   /**
+   * While a confirmed booking can't be seated yet, when it can (#106): "18:00",
+   * or "23:30 on Thu 5 Nov" when that is another day. Null once it can, or for
+   * any other status.
+   */
+  seatFrom: string | null;
+  /** Likewise for No-show, which opens at the start. */
+  noShowFrom: string | null;
+  /**
    * Still confirmed, and its WhatsApp confirmation failed (spec 05, Delivery
    * status): staff call the guest. The booking itself stays valid.
    */

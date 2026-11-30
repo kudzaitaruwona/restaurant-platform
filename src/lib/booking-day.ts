@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { notFound } from "next/navigation";
 import { z } from "zod";
@@ -8,6 +8,7 @@ import {
   addDays,
   dateLabel,
   instantOf,
+  type LocalDate,
   localToday,
   localTime,
   weekdayOf,
@@ -32,6 +33,18 @@ const MINUTE = 60_000;
 /** How long after its start a confirmed booking shows as Late (spec 04). */
 export const LATE_AFTER_MINUTES = 30;
 export { HOLD_CAP_MINUTES } from "@/lib/booking-finish";
+/** How long before its start a confirmed booking may be seated (#106). */
+export const SEAT_EARLY_MINUTES = 60;
+
+/**
+ * "18:00" on the restaurant's clock, or "23:30 on Thu 5 Nov" when the instant
+ * falls on another of its days than `day`.
+ */
+function clockOn(instant: Date, timezone: string, day: LocalDate) {
+  const time = localTime(instant, timezone);
+  const date = localToday(instant, timezone);
+  return date === day ? time : `${time} on ${dateLabel(date)}`;
+}
 
 // --- reading a day ----------------------------------------------------------
 
@@ -107,10 +120,16 @@ export function getDayView(tenant: Tenant, rawDate: string | string[] | undefine
     const closed = await closuresOnDay(tx, tenant.restaurantId, date, timezone);
 
     const lateBefore = now.getTime() - LATE_AFTER_MINUTES * MINUTE;
+    // When Seat and No-show open (#106), while they're still closed. The server
+    // decides at the tap, on the database's clock; this only keeps the page honest.
+    const closedUntil = (status: BookingStatus, opensAt: number) =>
+      status === "confirmed" && now.getTime() < opensAt ? clockOn(new Date(opensAt), timezone, date) : null;
     const dayRows: DayRow[] = rows.map(({ startsAt, confirmationStatus, ...row }) => ({
       ...row,
       time: localTime(startsAt, timezone),
       late: row.status === "confirmed" && startsAt.getTime() <= lateBefore,
+      seatFrom: closedUntil(row.status, startsAt.getTime() - SEAT_EARLY_MINUTES * MINUTE),
+      noShowFrom: closedUntil(row.status, startsAt.getTime()),
       willMessage: row.whatsappOptIn && row.phone !== null,
       // Staff should call a guest still to arrive; once seated, they are here.
       confirmationFailed: row.status === "confirmed" && confirmationStatus === "failed",
@@ -143,6 +162,8 @@ export type ActionOutcome =
   | { outcome: "not_found" }
   /** Someone else got there first, or it was never in a state this applies to. */
   | { outcome: "wrong_status"; status: BookingStatus }
+  /** Seat or No-show before its window opens (#106): `from` is when, on the restaurant's clock. */
+  | { outcome: "too_early"; to: BookingStatus; from: string }
   /** Finish only: a booking landed on the table in the instant before it was freed. */
   | { outcome: "table_taken" };
 
@@ -164,31 +185,50 @@ type ChangedBooking = { id: string; guestPhone: string | null; whatsappOptIn: bo
  * for the message.
  *
  * `after` writes whatever must commit with the change, in the same transaction.
+ *
+ * `opens`, for Seat and No-show, is how many minutes before the start the move
+ * becomes allowed (#106). It is checked in the same statement against `at`, the
+ * database's own now() unless a test passes an instant, so whatever the page
+ * showed, no request gets round it. A booking in the right status that the
+ * window kept out is answered with when it opens, on the restaurant's clock.
  */
 async function transition(
   actor: Actor,
   bookingId: string,
   from: BookingStatus,
-  set: PgUpdateSetSource<typeof bookings>,
+  set: PgUpdateSetSource<typeof bookings> & { status: BookingStatus },
   after: (tx: TenantTransaction, changed: ChangedBooking) => Promise<void>,
+  window?: { opens: number; now?: Date },
 ): Promise<ActionOutcome> {
+  const at: SQL = window?.now ? sql`${window.now.toISOString()}::timestamptz` : sql`now()`;
   try {
     return await withTenant(actor, async (tx) => {
       const where = and(eq(bookings.restaurantId, actor.restaurantId), eq(bookings.id, bookingId));
+      const open = window
+        ? sql`${at} >= ${bookings.startsAt} - make_interval(mins => ${window.opens})`
+        : undefined;
       const changed = await tx
         .update(bookings)
         .set(set)
-        .where(and(where, eq(bookings.status, from)))
+        .where(and(where, eq(bookings.status, from), open))
         .returning({
           id: bookings.id,
           guestPhone: bookings.guestPhone,
           whatsappOptIn: bookings.whatsappOptIn,
         });
       if (changed.length === 0) {
-        const [current] = await tx.select({ status: bookings.status }).from(bookings).where(where);
-        return current
-          ? { outcome: "wrong_status", status: current.status }
-          : { outcome: "not_found" };
+        const [current] = await tx
+          .select({ status: bookings.status, startsAt: bookings.startsAt, timezone: restaurants.timezone })
+          .from(bookings)
+          .innerJoin(restaurants, eq(restaurants.id, bookings.restaurantId))
+          .where(where);
+        if (!current) return { outcome: "not_found" };
+        if (window && current.status === from) {
+          const opensAt = new Date(current.startsAt.getTime() - window.opens * MINUTE);
+          const today = localToday(window.now ?? new Date(), current.timezone);
+          return { outcome: "too_early", to: set.status, from: clockOn(opensAt, current.timezone, today) };
+        }
+        return { outcome: "wrong_status", status: current.status };
       }
       await after(tx, changed[0]);
       return { outcome: "done" };
@@ -213,16 +253,29 @@ const audited = (actor: Actor, bookingId: string, action: string) =>
   (tx: TenantTransaction) =>
     recordAdminAction(tx, actor, { action, entityType: "booking", entityId: bookingId });
 
-export const seatBooking = (actor: Actor, bookingId: string) =>
-  transition(actor, bookingId, "confirmed", { status: "seated" }, audited(actor, bookingId, "booking.seat"));
+/**
+ * Seat opens SEAT_EARLY_MINUTES before the start and stays open (#106): a party
+ * may arrive a little early, and a late one is still seated. `now` is the
+ * database's now() unless a test passes one.
+ */
+export const seatBooking = (actor: Actor, bookingId: string, now?: Date) =>
+  transition(actor, bookingId, "confirmed", { status: "seated" }, audited(actor, bookingId, "booking.seat"), {
+    opens: SEAT_EARLY_MINUTES,
+    now,
+  });
 
 /**
  * No-show frees the table because the exclusion constraint only counts confirmed,
  * seated and completed bookings. Nothing leads out of no_show, so the table can't
  * be claimed back by a booking coming back to life under someone else's.
+ * It opens only once the start has passed (#106): a guest can't fail to turn up
+ * before they are due. `now` is the database's now() unless a test passes one.
  */
-export const markNoShow = (actor: Actor, bookingId: string) =>
-  transition(actor, bookingId, "confirmed", { status: "no_show" }, audited(actor, bookingId, "booking.no_show"));
+export const markNoShow = (actor: Actor, bookingId: string, now?: Date) =>
+  transition(actor, bookingId, "confirmed", { status: "no_show" }, audited(actor, bookingId, "booking.no_show"), {
+    opens: 0,
+    now,
+  });
 
 /**
  * Cancel *(proposed)* applies to a confirmed booking only: a seated party is at the

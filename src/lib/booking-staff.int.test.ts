@@ -428,7 +428,7 @@ describe("the staff request", () => {
 
   it("makes E.164 of a local number, keeps its own country code, and treats blank as none", () => {
     expect(parseStaffRequest(form({ phone: "0771 234 567" }))).toMatchObject({ success: true, data: { phone: "+263771234567" } });
-    expect(parseStaffRequest(form({ phone: "+44 7700 900123" }))).toMatchObject({ success: true, data: { phone: "+447700900123" } });
+    expect(parseStaffRequest(form({ phone: "+44 7911 123456" }))).toMatchObject({ success: true, data: { phone: "+447911123456" } });
     expect(parseStaffRequest(form({ phone: "" }))).toMatchObject({ success: true, data: { phone: null } });
     expect(parseStaffRequest(form({}))).toMatchObject({ success: true, data: { phone: null } });
   });
