@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { formSaved } from "@/lib/form-response";
 import { addStaff, parseNewStaff } from "@/lib/staff-management";
+import { NEEDS_OWNER_FIRST } from "@/lib/staff-responses";
 import { getTenantContext, requireOwner } from "@/lib/tenant";
 
 /** Adds a staff member or an owner, from /dashboard/staff. Owner only (S-26). */
@@ -17,8 +18,14 @@ export async function POST(request: NextRequest) {
 
   const result = await addStaff(tenant, person.data);
   if (result === "needs_owner_first") {
+    return Response.json({ error: NEEDS_OWNER_FIRST }, { status: 409 });
+  }
+  if (result === "email_deactivated") {
     return Response.json(
-      { error: "This restaurant has no owner yet, so add its owner first." },
+      {
+        error:
+          "That email belongs to someone deactivated on your staff. Reactivate them from the list instead.",
+      },
       { status: 409 },
     );
   }

@@ -23,6 +23,8 @@ import { POST as saveSettings } from "@/app/api/restaurant/route";
 import { POST as deactivate } from "@/app/api/staff/[staffId]/deactivate/route";
 import { POST as changeRole } from "@/app/api/staff/[staffId]/role/route";
 import { POST as resendInvite } from "@/app/api/staff/[staffId]/invite/route";
+import { POST as reactivate } from "@/app/api/staff/[staffId]/reactivate/route";
+import { POST as changeEmail } from "@/app/api/staff/[staffId]/email/route";
 import { POST as addStaff } from "@/app/api/staff/route";
 import { POST as archive } from "@/app/api/tables/[tableId]/archive/route";
 import { POST as move } from "@/app/api/tables/[tableId]/move/route";
@@ -307,6 +309,26 @@ describe("how a saved form is answered", () => {
       async (headers) => {
         const id = await colleague();
         return deactivate(post(`/api/staff/${id}/deactivate`, {}, headers), params(id));
+      },
+    ],
+    [
+      "POST /api/staff/[staffId]/reactivate",
+      "/dashboard/staff",
+      async (headers) => {
+        const id = await colleague();
+        await deactivate(post(`/api/staff/${id}/deactivate`), params(id));
+        return reactivate(post(`/api/staff/${id}/reactivate`, {}, headers), params(id));
+      },
+    ],
+    [
+      "POST /api/staff/[staffId]/email",
+      "/dashboard/staff",
+      async (headers) => {
+        const id = await colleague();
+        return changeEmail(
+          post(`/api/staff/${id}/email`, { email: `${crypto.randomUUID()}@example.test` }, headers),
+          params(id),
+        );
       },
     ],
     [
@@ -2080,12 +2102,12 @@ describe("/dashboard/staff", () => {
     expect(html).toContain("You&#x27;ll lose access");
     expect(html).toContain("Make New staff an owner?");
     expect(html).toContain("Deactivate yourself?");
-    expect(html).toContain("You won&#x27;t be able to sign in.");
+    expect(html).toContain("Another owner can reactivate you later from this page.");
     expect(html).toContain("Deactivate New staff?");
-    expect(html).toContain("They won&#x27;t be able to sign in.");
+    expect(html).toContain("They&#x27;ll be signed out at once");
   });
 
-  it("marks a deactivated member and offers nothing further", async () => {
+  it("marks a deactivated member and offers only to reactivate them, asking first (#90)", async () => {
     const person = newPerson("staff");
     await addStaff(post("/api/staff", person));
     const [{ id }] = await owner.db
@@ -2099,6 +2121,24 @@ describe("/dashboard/staff", () => {
     expect(html).toContain("Deactivated");
     expect(html).not.toContain(`/api/staff/${id}/deactivate`);
     expect(html).not.toContain(`/api/staff/${id}/role`);
+    expect(html).not.toContain(`/api/staff/${id}/invite`);
+    expect(html).toContain(`action="/api/staff/${id}/reactivate"`);
+    expect(html).toMatch(new RegExp(`<button[^>]*form="reactivate-${id}"[^>]*>.*?Reactivate</button>`));
+  });
+
+  it("offers to fix the email only until the person signs in (#90)", async () => {
+    const [waiting, joined] = [newPerson("staff"), newPerson("staff")];
+    for (const person of [waiting, joined]) await addStaff(post("/api/staff", person));
+    const idOf = async (email: string) =>
+      (await owner.db.select({ id: staff.id }).from(staff).where(eq(staff.email, email)))[0].id;
+    const [waitingId, joinedId] = [await idOf(waiting.email), await idOf(joined.email)];
+    await owner.db.update(staff).set({ firstSignedInAt: new Date() }).where(eq(staff.id, joinedId));
+
+    const html = await screen(StaffScreen);
+
+    expect(html).toContain(`action="/api/staff/${waitingId}/email"`);
+    expect(html).toMatch(new RegExp(`<input[^>]*name="email"[^>]*value="${waiting.email}"`));
+    expect(html).not.toContain(`/api/staff/${joinedId}/email`);
   });
 
   it("refuses staff with forbidden(), before any data renders", async () => {
@@ -2198,6 +2238,20 @@ describe("/dashboard/staff", () => {
       expect(await screen(StaffScreen)).toContain(overLimit);
     });
 
+    it("is said before reactivating a second owner, who isn't blocked (#90)", async () => {
+      const person = newPerson("owner");
+      await addStaff(post("/api/staff", person));
+      const [{ id }] = await owner.db
+        .select({ id: staff.id })
+        .from(staff)
+        .where(eq(staff.email, person.email));
+      await deactivate(post(`/api/staff/${id}/deactivate`), params(id));
+
+      expect(await screen(StaffScreen)).toContain("Reactivating another owner goes over that");
+      expect((await reactivate(post(`/api/staff/${id}/reactivate`), params(id))).status).toBe(303);
+      expect(await screen(StaffScreen)).toContain(overLimit);
+    });
+
     it("doesn't count staff logins", async () => {
       await addStaff(post("/api/staff", newPerson("staff")));
       await addStaff(post("/api/staff", newPerson("staff")));
@@ -2249,6 +2303,81 @@ describe("the staff routes", () => {
   it("refuses a role that doesn't exist", async () => {
     const response = await changeRole(post("/role", { role: "admin" }), params(tenant.staffId));
     expect(response.status).toBe(400);
+  });
+
+  it("points a deactivated person's email to Reactivate when they're added again (#90)", async () => {
+    const person = newPerson("staff");
+    await addStaff(post("/api/staff", person));
+    const [{ id }] = await owner.db
+      .select({ id: staff.id })
+      .from(staff)
+      .where(eq(staff.email, person.email));
+    await deactivate(post("/deactivate"), params(id));
+
+    const response = await addStaff(post("/api/staff", person));
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe(
+      "That email belongs to someone deactivated on your staff. Reactivate them from the list instead.",
+    );
+  });
+
+  it("reactivates someone deactivated, and is a 404 for someone active (#90)", async () => {
+    const person = newPerson("staff");
+    await addStaff(post("/api/staff", person));
+    const [{ id }] = await owner.db
+      .select({ id: staff.id })
+      .from(staff)
+      .where(eq(staff.email, person.email));
+
+    expect(await statusOf(() => reactivate(post("/reactivate"), params(id)))).toBe(404);
+    await deactivate(post("/deactivate"), params(id));
+    expect((await reactivate(post("/reactivate"), params(id))).status).toBe(303);
+
+    const [row] = await owner.db.select({ active: staff.active }).from(staff).where(eq(staff.id, id));
+    expect(row.active).toBe(true);
+  });
+
+  it("explains a refused email change (#90)", async () => {
+    const [person, other] = [newPerson("staff"), newPerson("staff")];
+    for (const p of [person, other]) await addStaff(post("/api/staff", p));
+    const [{ id }] = await owner.db
+      .select({ id: staff.id })
+      .from(staff)
+      .where(eq(staff.email, person.email));
+
+    const invalid = await changeEmail(post("/email", { email: "nope" }), params(id));
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toEqual({ error: "Enter a valid email address." });
+
+    const taken = await changeEmail(post("/email", { email: other.email.toUpperCase() }), params(id));
+    expect(taken.status).toBe(409);
+    expect((await taken.json()).error).toBe("That email can't be used: it already has a staff login.");
+
+    await owner.db.update(staff).set({ firstSignedInAt: new Date() }).where(eq(staff.id, id));
+    const joined = await changeEmail(
+      post("/email", { email: `${crypto.randomUUID()}@example.test` }),
+      params(id),
+    );
+    expect(joined.status).toBe(409);
+    expect((await joined.json()).error).toBe(
+      "They've signed in with this email, so it can't be changed. To use another address, deactivate them and add it.",
+    );
+  });
+
+  it("saves a fixed email lower-cased (#90)", async () => {
+    const person = newPerson("staff");
+    await addStaff(post("/api/staff", person));
+    const [{ id }] = await owner.db
+      .select({ id: staff.id })
+      .from(staff)
+      .where(eq(staff.email, person.email));
+    const fixed = `${crypto.randomUUID()}@example.test`;
+
+    expect((await changeEmail(post("/email", { email: ` ${fixed.toUpperCase()} ` }), params(id))).status).toBe(303);
+
+    const [row] = await owner.db.select({ email: staff.email }).from(staff).where(eq(staff.id, id));
+    expect(row.email).toBe(fixed);
   });
 
   it("is a 404 for someone already deactivated", async () => {

@@ -1,8 +1,8 @@
-import { Mail, UserCog, UserX } from "lucide-react";
+import { Mail, PencilLine, UserCheck, UserCog, UserX } from "lucide-react";
 import { CsvImportDialog } from "@/components/csv-import-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Field, Input, Select } from "@/components/ui/input";
+import { Field, Input, inputClassName, Select } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
 import { PageHeader } from "@/components/ui/page-header";
 import { RowMenu, RowMenuItem, RowMenuSeparator } from "@/components/ui/row-menu";
@@ -18,7 +18,7 @@ import { getTenantContext, requireOwner } from "@/lib/tenant";
 import { cn } from "@/lib/utils";
 import { ActionForm } from "../action-form";
 import { initialsOf } from "../shell/nav";
-import { deactivateConfirmation, roleConfirmation } from "./confirmations";
+import { deactivateConfirmation, reactivateConfirmation, roleConfirmation } from "./confirmations";
 import { InviteStatusLabel } from "./invite-status";
 
 /** The hidden forms take no room until one has a refusal (or a "sent") to show. */
@@ -76,6 +76,8 @@ export async function StaffScreen() {
               const invite = inviteStatus(member, timezone);
               // Only someone who can still sign in and hasn't yet (S-42).
               const canInvite = member.active && invite.kind !== "joined";
+              // A mistyped email can be fixed until they first sign in (#90); Postgres holds it.
+              const canEditEmail = member.firstSignedInAt === null;
               return (
                 <li key={member.id} className="flex flex-col px-4 py-3 sm:px-5">
                   <div className="flex min-h-12 items-center gap-3">
@@ -114,9 +116,55 @@ export async function StaffScreen() {
                           )}
                         </div>
                       )}
+                      {canEditEmail && (
+                        // Opens without JavaScript, like Rename on /dashboard.
+                        <details className="group/email mt-1">
+                          <summary
+                            className={cn(
+                              buttonVariants({ variant: "ghost", size: "compact" }),
+                              "-ml-2 cursor-pointer list-none text-ink-2 group-open/email:bg-surface-2 group-open/email:text-ink [&::-webkit-details-marker]:hidden",
+                            )}
+                          >
+                            <PencilLine aria-hidden strokeWidth={1.75} />
+                            Edit email
+                            <span className="sr-only"> for {member.displayName}</span>
+                          </summary>
+                          <ActionForm
+                            action={`/api/staff/${member.id}/email`}
+                            className="mt-2 flex flex-wrap gap-2 pb-1"
+                            savedMessage={
+                              member.active
+                                ? "Email changed. Send an invite so it reaches the new address."
+                                : "Email changed."
+                            }
+                          >
+                            <input
+                              name="email"
+                              type="email"
+                              defaultValue={member.email ?? ""}
+                              aria-label={`New email for ${member.displayName}`}
+                              required
+                              className={cn(inputClassName, "min-w-0 flex-1 basis-56")}
+                            />
+                            <Button type="submit" variant="primary" size="staff">
+                              Save
+                            </Button>
+                          </ActionForm>
+                        </details>
+                      )}
                       <RoleLabel active={member.active} role={member.role} className="mt-1 self-start sm:hidden" />
                     </div>
                     <RoleLabel active={member.active} role={member.role} className="hidden sm:inline-block" />
+                    {!member.active && (
+                      <RowMenu label={`More for ${member.displayName}`}>
+                        <RowMenuItem
+                          form={`reactivate-${member.id}`}
+                          icon={<UserCheck aria-hidden strokeWidth={1.75} />}
+                        >
+                          Reactivate
+                        </RowMenuItem>
+                      </RowMenu>
+                    )}
                     {member.active && (
                       <RowMenu label={`More for ${member.displayName}`}>
                         {canInvite && (
@@ -178,6 +226,21 @@ export async function StaffScreen() {
                         {null}
                       </ActionForm>
                     </>
+                  )}
+                  {!member.active && (
+                    <ActionForm
+                      id={`reactivate-${member.id}`}
+                      action={`/api/staff/${member.id}/reactivate`}
+                      className={refusalSpace}
+                      confirmation={reactivateConfirmation({
+                        displayName: member.displayName,
+                        email: member.email ?? "",
+                        role: member.role,
+                        goesOverOwnerLimit: ownerLogins >= OWNER_LOGIN_SOFT_LIMIT,
+                      })}
+                    >
+                      {null}
+                    </ActionForm>
                   )}
                 </li>
               );
