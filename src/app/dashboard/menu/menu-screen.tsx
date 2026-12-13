@@ -125,149 +125,153 @@ export async function MenuScreen() {
         </StaffTopBarAction>
       )}
 
-      <div
-        className={cn(
-          "grid gap-6",
-          isOwner && "lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start",
-        )}
-      >
-        <div className="flex min-w-0 flex-col gap-4">
-          <MenuFinder
-            categories={menu.categories.map(({ id, name }) => ({ id, name }))}
-            itemNames={menu.categories.flatMap((category) => category.items.map((item) => item.name))}
-          >
-            {sections.length === 0 ? (
-              isOwner ? (
-                <FirstCategory />
+      {/* Two columns by the room beside the sidebar, not the window: at 1024px with the
+          sidebar open, a viewport breakpoint left the list 336px wide. */}
+      <div className="@container">
+        <div
+          className={cn(
+            "grid gap-6",
+            isOwner && "@3xl:grid-cols-[minmax(0,1fr)_360px] @3xl:items-start",
+          )}
+        >
+          <div className="flex min-w-0 flex-col gap-4">
+            <MenuFinder
+              categories={menu.categories.map(({ id, name }) => ({ id, name }))}
+              itemNames={menu.categories.flatMap((category) => category.items.map((item) => item.name))}
+            >
+              {sections.length === 0 ? (
+                isOwner ? (
+                  <FirstCategory />
+                ) : (
+                  <Card className="flex flex-col items-start gap-1 px-5 py-8">
+                    <p className="text-lead font-semibold">No categories yet</p>
+                    <p className="text-ink-2">The owner hasn&apos;t added anything to the menu.</p>
+                  </Card>
+                )
+              ) : isOwner ? (
+                <SortableCategories entries={sections} />
               ) : (
-                <Card className="flex flex-col items-start gap-1 px-5 py-8">
-                  <p className="text-lead font-semibold">No categories yet</p>
-                  <p className="text-ink-2">The owner hasn&apos;t added anything to the menu.</p>
-                </Card>
-              )
-            ) : isOwner ? (
-              <SortableCategories entries={sections} />
-            ) : (
-              sections.map((section) => (
-                <CategoryCard key={section.id} id={categoryAnchor(section.id)} head={section.head}>
-                  {section.content}
-                </CategoryCard>
-              ))
-            )}
-          </MenuFinder>
-        </div>
+                sections.map((section) => (
+                  <CategoryCard key={section.id} id={categoryAnchor(section.id)} head={section.head}>
+                    {section.content}
+                  </CategoryCard>
+                ))
+              )}
+            </MenuFinder>
+          </div>
 
-        {isOwner && (
-          <aside className="flex min-w-0 flex-col gap-4">
-            <SideCard title="Exchange rate">
-              <ExchangeRateStatus
-                rate={menu.pricing.rate}
-                setAt={menu.rateSetAt}
-                currencyMode={menu.currencyMode}
-              />
-              <ActionForm
-                action="/api/menu/exchange-rate"
-                savedMessage="Rate saved. Calculated ZiG prices are updated."
-                className="flex flex-col gap-2"
-              >
-                <div className="flex items-end gap-2">
-                  <Field label="1 USD = ZiG" className="flex-1">
-                    <input
-                      name="usdToZig"
-                      inputMode="decimal"
-                      required
-                      defaultValue={menu.pricing.rate ?? ""}
-                      className={`${inputClassName} tabular-nums`}
-                    />
-                  </Field>
-                  <Button type="submit" variant="secondary" size="staff">
-                    Save rate
-                  </Button>
-                </div>
-              </ActionForm>
-            </SideCard>
+          {isOwner && (
+            <aside className="flex min-w-0 flex-col gap-4">
+              <SideCard title="Exchange rate">
+                <ExchangeRateStatus
+                  rate={menu.pricing.rate}
+                  setAt={menu.rateSetAt}
+                  currencyMode={menu.currencyMode}
+                />
+                <ActionForm
+                  action="/api/menu/exchange-rate"
+                  savedMessage="Rate saved. Calculated ZiG prices are updated."
+                  className="flex flex-col gap-2"
+                >
+                  <div className="flex items-end gap-2">
+                    <Field label="1 USD = ZiG" className="flex-1">
+                      <input
+                        name="usdToZig"
+                        inputMode="decimal"
+                        required
+                        defaultValue={menu.pricing.rate ?? ""}
+                        className={`${inputClassName} tabular-nums`}
+                      />
+                    </Field>
+                    <Button type="submit" variant="secondary" size="staff">
+                      Save rate
+                    </Button>
+                  </div>
+                </ActionForm>
+              </SideCard>
 
-            {menu.categories.length === 0 && specials.length === 0 ? (
-              // The empty state holds the first action; what needs dishes waits until it can work.
-              <p className="flex items-start gap-2 px-1 text-caption text-ink-2">
-                <Info aria-hidden className="mt-px size-4 shrink-0" />
-                Dishes, specials and bundles can be added once you have a category.
-              </p>
-            ) : (
-              <>
-                <SideCard title="Add an item" id="add-item">
-                  {menu.categories.length === 0 ? (
-                    <p className="text-ink-2">Add a category first.</p>
-                  ) : (
-                    <ActionForm
-                      action="/api/menu/items"
-                      savedMessage="Item added."
-                      resetOnSuccess
-                      className="@container flex flex-col gap-4"
-                    >
-                      <Field label="Name">
-                        <input name="name" required maxLength={200} className={inputClassName} />
-                      </Field>
-                      <Field label="Description">
-                        <textarea
-                          name="description"
-                          rows={2}
-                          maxLength={1000}
-                          className={cn(inputClassName, "min-h-20 resize-y")}
-                        />
-                      </Field>
-                      <ItemPriceFields pricing={menu.pricing} />
-                      <Field label="Category">
-                        <RememberedCategorySelect categories={menu.categories} />
-                      </Field>
-                      <Button type="submit" size="staff" className="self-start">
-                        Add item
-                      </Button>
-                    </ActionForm>
-                  )}
-                </SideCard>
-
-                {menu.categories.length > 0 && (
-                  <SideCard title="Add a category">
-                    <ActionForm
-                      action="/api/menu/categories"
-                      savedMessage="Category added."
-                      resetOnSuccess
-                      className="flex flex-col gap-2"
-                    >
-                      <div className="flex items-end gap-2">
-                        <Field label="Name" className="flex-1">
+              {menu.categories.length === 0 && specials.length === 0 ? (
+                // The empty state holds the first action; what needs dishes waits until it can work.
+                <p className="flex items-start gap-2 px-1 text-caption text-ink-2">
+                  <Info aria-hidden className="mt-px size-4 shrink-0" />
+                  Dishes, specials and bundles can be added once you have a category.
+                </p>
+              ) : (
+                <>
+                  <SideCard title="Add an item" id="add-item">
+                    {menu.categories.length === 0 ? (
+                      <p className="text-ink-2">Add a category first.</p>
+                    ) : (
+                      <ActionForm
+                        action="/api/menu/items"
+                        savedMessage="Item added."
+                        resetOnSuccess
+                        className="@container flex flex-col gap-4"
+                      >
+                        <Field label="Name">
                           <input name="name" required maxLength={200} className={inputClassName} />
                         </Field>
-                        <Button type="submit" variant="secondary" size="staff">
-                          Add category
+                        <Field label="Description">
+                          <textarea
+                            name="description"
+                            rows={2}
+                            maxLength={1000}
+                            className={cn(inputClassName, "min-h-20 resize-y")}
+                          />
+                        </Field>
+                        <ItemPriceFields pricing={menu.pricing} />
+                        <Field label="Category">
+                          <RememberedCategorySelect categories={menu.categories} />
+                        </Field>
+                        <Button type="submit" size="staff" className="self-start">
+                          Add item
                         </Button>
-                      </div>
-                    </ActionForm>
+                      </ActionForm>
+                    )}
                   </SideCard>
-                )}
 
-                <SpecialsSection
-                  specials={specials}
-                  items={menu.categories.flatMap((category) =>
-                    category.items.map((item) => ({
-                      id: item.id,
-                      name: item.name,
-                      category: category.name,
-                      priceUsd: item.priceUsd,
-                      priceZig: item.priceZig,
-                      bundle: item.visibility === "special_only",
-                    })),
+                  {menu.categories.length > 0 && (
+                    <SideCard title="Add a category">
+                      <ActionForm
+                        action="/api/menu/categories"
+                        savedMessage="Category added."
+                        resetOnSuccess
+                        className="flex flex-col gap-2"
+                      >
+                        <div className="flex items-end gap-2">
+                          <Field label="Name" className="flex-1">
+                            <input name="name" required maxLength={200} className={inputClassName} />
+                          </Field>
+                          <Button type="submit" variant="secondary" size="staff">
+                            Add category
+                          </Button>
+                        </div>
+                      </ActionForm>
+                    </SideCard>
                   )}
-                  pricing={menu.pricing}
-                  timezone={menu.timezone}
-                />
 
-                <BundleForm categories={menu.categories} pricing={menu.pricing} timezone={menu.timezone} />
-              </>
-            )}
-          </aside>
-        )}
+                  <SpecialsSection
+                    specials={specials}
+                    items={menu.categories.flatMap((category) =>
+                      category.items.map((item) => ({
+                        id: item.id,
+                        name: item.name,
+                        category: category.name,
+                        priceUsd: item.priceUsd,
+                        priceZig: item.priceZig,
+                        bundle: item.visibility === "special_only",
+                      })),
+                    )}
+                    pricing={menu.pricing}
+                    timezone={menu.timezone}
+                  />
+
+                  <BundleForm categories={menu.categories} pricing={menu.pricing} timezone={menu.timezone} />
+                </>
+              )}
+            </aside>
+          )}
+        </div>
       </div>
     </div>
   );
