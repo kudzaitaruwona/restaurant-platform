@@ -5,6 +5,7 @@ import { createContext, type ReactNode, useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { inputClassName } from "../field";
 import { cn } from "@/lib/utils";
+import { categoryAnchor } from "./category-anchor";
 
 /** Whether an item's name matches what was typed: any case, anywhere in the name. */
 export function matchesQuery(name: string, query: string) {
@@ -17,9 +18,6 @@ export function unfolded(collapsed: ReadonlySet<string>, categoryId: string): Re
   if (!collapsed.has(categoryId)) return collapsed;
   return new Set([...collapsed].filter((id) => id !== categoryId));
 }
-
-/** The id the jump links point at. */
-export const categoryAnchor = (categoryId: string) => `category-${categoryId}`;
 
 type Filter = {
   query: string;

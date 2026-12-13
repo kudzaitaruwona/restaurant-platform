@@ -7,7 +7,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Notice } from "@/components/ui/notice";
 import { postForm } from "@/lib/form-response";
 import { CategoryCard } from "./category-card";
-import { categoryAnchor } from "./menu-filter";
+import { categoryAnchor } from "./category-anchor";
 
 type Entry = { id: string; name: string; head: ReactNode; foot?: ReactNode; content: ReactNode };
 
