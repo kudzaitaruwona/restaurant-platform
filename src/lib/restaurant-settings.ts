@@ -67,21 +67,23 @@ const messages = {
 
 const blankToNull = (value: string) => value || null;
 
+/** Blank clears it; anything else must be a number by the one phone rule (#143). */
+export const contactPhoneField = z.string(messages.contactPhone).transform((typed, ctx) => {
+  const reading = readPhone(DEFAULT_COUNTRY_CODE, typed);
+  if (reading.kind === "number") return reading.e164;
+  if (reading.kind === "refused" && reading.problem !== "phone") {
+    ctx.addIssue({ code: "custom", message: phoneProblemMessages[reading.problem] });
+  } else if (reading.kind === "refused") {
+    ctx.addIssue({ code: "custom", message: messages.contactPhone });
+  }
+  return null;
+});
+
 // Messages are fixed strings, so a refused value is never echoed back.
 const settingsForm = z
   .object({
     name: z.string(messages.name).trim().min(1, messages.name).max(200, messages.name),
-    // Blank clears it; anything else must be a number by the one phone rule (#143).
-    contactPhone: z.string(messages.contactPhone).transform((typed, ctx) => {
-      const reading = readPhone(DEFAULT_COUNTRY_CODE, typed);
-      if (reading.kind === "number") return reading.e164;
-      if (reading.kind === "refused" && reading.problem !== "phone") {
-        ctx.addIssue({ code: "custom", message: phoneProblemMessages[reading.problem] });
-      } else if (reading.kind === "refused") {
-        ctx.addIssue({ code: "custom", message: messages.contactPhone });
-      }
-      return null;
-    }),
+    contactPhone: contactPhoneField,
     wifiName: z
       .string(messages.wifiName)
       .trim()

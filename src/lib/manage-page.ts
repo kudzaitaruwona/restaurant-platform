@@ -32,7 +32,7 @@ p{margin:0}
 @media (hover:hover){.btn-cancel:hover{background:var(--danger-soft)}}
 .actions{display:flex;flex-direction:column;gap:8px}
 .contact{font-size:15px}
-.contact a{color:var(--ink);text-underline-offset:3px}
+.contact a{display:inline-block;padding:11px 0;color:var(--ink);text-underline-offset:3px}
 `;
 
 const icon = (paths: string) =>
@@ -45,6 +45,9 @@ const icons = {
     '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>',
   ),
 };
+
+/** The number as a button's own icon: a notice sizes its icon itself, a button doesn't. */
+const callIcon = trusted(icons.phone.toString().replace("<svg ", '<svg class="icon" '));
 
 const page = (title: string, body: ReturnType<typeof html>) =>
   html`<!doctype html>
@@ -136,12 +139,15 @@ function bookingPage(
   const state = stateOf(booking);
   const notice = noticeOf(outcome);
   const { contactPhone } = booking;
+  // Past the cutoff the guest's one job is to ring, so the number is a button there.
+  const tooLate = !booking.cancellable && booking.status === "confirmed";
   return page(
     `Your booking at ${booking.restaurantName}`,
     html`<h1>${booking.restaurantName}</h1>
 ${justBooked && booking.status === "confirmed" && message("You're booked.", "positive")}
 ${notice && message(notice, outcome === "cancelled" ? "cancelled" : "neutral")}
 <div class="card">
+${booking.status === "confirmed" && !justBooked && html`<p><span class="pill pill-done">${icons.circleCheck}Confirmed</span></p>`}
 <p class="when">${booking.dateLabel} at <span class="num">${booking.time}</span></p>
 <p class="muted">${booking.guestName}, party of ${booking.party}</p>
 ${booking.note && html`<p class="muted">Your note: ${booking.note}</p>`}
@@ -150,10 +156,11 @@ ${state && !notice && message(state, booking.status === "cancelled" ? "cancelled
 ${
   booking.cancellable
     ? html`<a class="btn btn-cancel btn-block" href="${`${managePath(token)}?cancel=1`}">Cancel booking</a>`
-    : booking.status === "confirmed" && message(tooLateMessage, "neutral", icons.phone)
+    : tooLate && message(tooLateMessage, "neutral", icons.phone)
 }
+${tooLate && contactPhone && html`<a class="btn btn-secondary btn-block num" href="${`tel:${contactPhone}`}">${callIcon}Call ${displayPhone(contactPhone)}</a>`}
 ${booking.status === "cancelled" && bookAgain(booking.slug)}
-${contactPhone && html`<p class="contact muted">Restaurant: <a class="num" href="${`tel:${contactPhone}`}">${displayPhone(contactPhone)}</a></p>`}`,
+${!tooLate && contactPhone && html`<p class="contact muted">Questions? Call ${booking.restaurantName}: <a class="num" href="${`tel:${contactPhone}`}">${displayPhone(contactPhone)}</a></p>`}`,
   );
 }
 

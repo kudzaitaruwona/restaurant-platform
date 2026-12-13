@@ -43,7 +43,7 @@ describe("signed out", () => {
 describe("refused", () => {
   it("says who to ask and leads back into the app, from an owner-only page", () => {
     const html = renderToStaticMarkup(<DashboardForbidden />);
-    expect(html).toContain("Ask an owner of your restaurant");
+    expect(html).toContain("Ask an admin of your restaurant");
     expect(hrefs(html)).toEqual(["/dashboard"]);
   });
 

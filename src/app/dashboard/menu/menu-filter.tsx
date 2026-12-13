@@ -5,6 +5,7 @@ import { createContext, type ReactNode, useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { inputClassName } from "../field";
 import { cn } from "@/lib/utils";
+import { categoryAnchor } from "./category-anchor";
 
 /** Whether an item's name matches what was typed: any case, anywhere in the name. */
 export function matchesQuery(name: string, query: string) {
@@ -17,9 +18,6 @@ export function unfolded(collapsed: ReadonlySet<string>, categoryId: string): Re
   if (!collapsed.has(categoryId)) return collapsed;
   return new Set([...collapsed].filter((id) => id !== categoryId));
 }
-
-/** The id the jump links point at. */
-export const categoryAnchor = (categoryId: string) => `category-${categoryId}`;
 
 type Filter = {
   query: string;
@@ -127,9 +125,33 @@ export function MenuFinder({
 }
 
 /**
- * A category's item rows, with a toggle that folds them away. While searching it
- * stays open, and says so when nothing in it matches.
+ * A category's item count, in its head, which folds its rows away. While
+ * searching the category stays open.
  */
+export function FoldToggle({ categoryId, count }: { categoryId: string; count: number }) {
+  const { query, isCollapsed, toggle } = useContext(FilterContext);
+  const searching = query.trim() !== "";
+  const open = searching || !isCollapsed(categoryId);
+  const label = `${count} ${count === 1 ? "item" : "items"}`;
+  if (count === 0) {
+    return <span className="shrink-0 px-2 text-caption text-ink-2 tabular-nums">{label}</span>;
+  }
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      disabled={searching}
+      onClick={() => toggle(categoryId)}
+      className="inline-flex h-10 shrink-0 items-center gap-1 rounded-control px-2 text-caption font-medium text-ink-2 tabular-nums outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring disabled:hover:bg-transparent"
+    >
+      <span className="sr-only">{open ? "Hide " : "Show "}</span>
+      {label}
+      <ChevronDown aria-hidden className={cn("size-4", open && "rotate-180")} />
+    </button>
+  );
+}
+
+/** A category's item rows. While searching it says so when nothing in it matches. */
 export function ItemsBody({
   categoryId,
   names,
@@ -139,23 +161,13 @@ export function ItemsBody({
   names: string[];
   children: ReactNode;
 }) {
-  const { query, isCollapsed, toggle } = useContext(FilterContext);
+  const { query, isCollapsed } = useContext(FilterContext);
   const searching = query.trim() !== "";
   const open = searching || !isCollapsed(categoryId);
   const anyMatch = names.some((name) => matchesQuery(name, query));
 
   return (
     <>
-      <button
-        type="button"
-        aria-expanded={open}
-        disabled={searching}
-        onClick={() => toggle(categoryId)}
-        className="flex min-h-10 w-full items-center justify-between gap-2 border-b border-line px-4 text-caption font-medium text-ink-2 outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:hover:bg-transparent"
-      >
-        {open ? "Hide items" : `Show ${names.length} ${names.length === 1 ? "item" : "items"}`}
-        <ChevronDown aria-hidden className={cn("size-4", open && "rotate-180")} />
-      </button>
       {open && searching && !anyMatch && (
         <p className="px-4 py-3 text-caption text-ink-2">No match here.</p>
       )}

@@ -43,6 +43,13 @@ describe("the sign-in form", () => {
     expect(render()).toContain("couldn&#x27;t sign you in");
   });
 
+  it("tells a refused platform admin about their own email, not a restaurant's", async () => {
+    const response = new Response(JSON.stringify({ code: "sign_in_refused" }), { status: 403 });
+    const message = await codeFailureMessage(response, 1, "admin");
+    expect(message).toContain("platform admin email");
+    expect(message).not.toContain("restaurant");
+  });
+
   it("fills in the email an invite links with (S-42), and nothing else", () => {
     url.search = "?email=tendai%2Bwork%40example.test";
     const html = render();

@@ -1,4 +1,3 @@
-import { ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -11,7 +10,6 @@ export const metadata: Metadata = { title: "Platform admin sign-in" };
 export default function AdminLoginPage({ searchParams }: PageProps<"/login/admin">) {
   return (
     <StatusPage
-      icon={<ShieldCheck strokeWidth={1.75} />}
       title="Platform admin sign-in"
       actions={
         <Suspense>
@@ -26,8 +24,6 @@ export default function AdminLoginPage({ searchParams }: PageProps<"/login/admin
           </Link>
         </>
       }
-    >
-      For the team that runs the platform.
-    </StatusPage>
+    />
   );
 }

@@ -1,4 +1,3 @@
-import { Mail } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { StatusPage } from "../status-page";
@@ -9,7 +8,6 @@ export const metadata: Metadata = { title: "Sign in" };
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
     <StatusPage
-      icon={<Mail strokeWidth={1.75} />}
       title="Sign in"
       actions={
         <Suspense>
@@ -17,7 +15,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
         </Suspense>
       }
     >
-      We&apos;ll email you a sign-in link or a code.
+      Use the email your restaurant has for you.
     </StatusPage>
   );
 }

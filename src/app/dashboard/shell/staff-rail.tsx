@@ -11,15 +11,18 @@ import {
   LayoutGrid,
   type LucideIcon,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings,
   Users,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type CSSProperties, type ReactNode, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { activeItem, initialsOf, type NavKey, navFor, type RailRate } from "./nav";
+import { setRailCollapsed, useRailCollapsed } from "./rail-state";
 
 const icons: Record<NavKey, LucideIcon> = {
   home: House,
@@ -39,7 +42,7 @@ export const TOP_BAR_ACTION_ID = "staff-top-bar-action";
 export type StaffNavigationProps = {
   restaurantName: string;
   role: "owner" | "staff";
-  /** Who is signed in: a name and a quiet line under it ("Owner"). */
+  /** Who is signed in: a name and a quiet line under it ("Admin"). */
   person: { name: string; detail: string };
   /** Owners only. */
   rate?: RailRate;
@@ -48,10 +51,10 @@ export type StaffNavigationProps = {
 };
 
 /**
- * The staff shell's navigation (S-41, 5-bookings-shell.md): a 64px icon rail
- * from 768px up that expands to 240px over the page on hover, keyboard focus
- * or a tap on the restaurant mark, and below 768px a 56px top bar whose menu
- * opens the same panel as a drawer.
+ * The staff shell's navigation (S-41, 5-bookings-shell.md): from 768px up a
+ * 240px sidebar beside the page, which its toggle button, and nothing else,
+ * collapses to a 64px icon rail; below 768px a 56px top bar whose menu opens
+ * the same panel as a drawer.
  */
 export function StaffNavigation(props: StaffNavigationProps) {
   const pathname = usePathname() ?? "";
@@ -65,44 +68,40 @@ export function StaffNavigation(props: StaffNavigationProps) {
 }
 
 function StaffRail({ current, ...props }: StaffNavigationProps & { current?: NavKey }) {
-  const [open, setOpen] = useState(false);
+  const collapsed = useRailCollapsed();
+  const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
   return (
     <div className="relative z-40 hidden md:block print:hidden">
-      {open && (
-        // While open on touch, a tap outside closes it and goes no further, so
-        // it can't press Seat or Cancel underneath.
-        <div aria-hidden className="fixed inset-0" onClick={() => setOpen(false)} />
-      )}
       <nav
         aria-label="Staff"
-        data-open={open}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          setOpen(false);
-          if (event.target instanceof HTMLElement) event.target.blur();
-        }}
-        className="staff-rail sticky top-[var(--admin-bar)] flex h-[calc(100dvh-var(--admin-bar))] flex-col overflow-hidden border-r border-line bg-surface"
+        className="sticky top-[var(--admin-bar)] flex h-[calc(100dvh-var(--admin-bar))] flex-col overflow-hidden border-r border-line bg-surface"
       >
-        <div className="flex h-16 shrink-0 items-center gap-3 px-3">
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-label={`${props.restaurantName}, ${open ? "hide" : "show"} navigation labels`}
-            onClick={() => setOpen(!open)}
-            className="grid size-10 shrink-0 place-items-center rounded-control bg-brand text-body font-[650] tracking-[0.02em] text-brand-ink outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+        <div className="flex h-16 shrink-0 items-center gap-2 pr-2 pl-3 group-data-[rail=collapsed]/shell:justify-center group-data-[rail=collapsed]/shell:px-0">
+          <span
+            aria-hidden
+            className="grid size-10 shrink-0 place-items-center rounded-control bg-brand text-body font-[650] tracking-[0.02em] text-brand-ink group-data-[rail=collapsed]/shell:hidden"
           >
             {initialsOf(props.restaurantName)}
-          </button>
+          </span>
           <Link
             href="/dashboard"
-            onClick={() => setOpen(false)}
-            className="rail-fade min-w-0 truncate rounded-sm text-lead font-semibold text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-w-0 flex-1 truncate rounded-sm text-lead font-semibold text-ink outline-none group-data-[rail=collapsed]/shell:hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             {props.restaurantName}
           </Link>
+          <button
+            type="button"
+            aria-label="Sidebar"
+            aria-expanded={!collapsed}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => setRailCollapsed(!collapsed)}
+            className="grid size-11 shrink-0 place-items-center rounded-control text-ink-2 outline-none hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Toggle aria-hidden className="size-[22px]" strokeWidth={1.75} />
+          </button>
         </div>
-        <NavList role={props.role} current={current} variant="rail" onNavigate={() => setOpen(false)} />
-        <Foot {...props} variant="rail" onNavigate={() => setOpen(false)} />
+        <NavList role={props.role} current={current} variant="rail" />
+        <Foot {...props} variant="rail" />
       </nav>
     </div>
   );
@@ -171,9 +170,30 @@ function StaffTopBar({
 type Variant = "rail" | "drawer";
 
 /** Hidden in the expanded rail and the drawer; shown in the collapsed rail. */
-const collapsedOnly = (variant: Variant) => (variant === "rail" ? "rail-collapsed-only" : "hidden");
-/** Faded in as the rail expands; always shown in the drawer. */
-const label = (variant: Variant) => (variant === "rail" ? "rail-fade" : "");
+const collapsedOnly = (variant: Variant) =>
+  variant === "rail"
+    ? "rail-collapsed-only opacity-0 group-data-[rail=collapsed]/shell:opacity-100"
+    : "hidden";
+/** Hidden in the collapsed rail (still read out); always shown in the drawer. */
+const label = (variant: Variant) =>
+  variant === "rail" ? "whitespace-nowrap group-data-[rail=collapsed]/shell:opacity-0" : "";
+/**
+ * Sign out and the dev switcher aren't the shell's, so the collapsed rail styles
+ * them from outside: their labels go, and what needs room to be read (a failed
+ * sign-out's message, the switcher's list) floats beside the rail.
+ */
+const collapsedSession =
+  "group-data-[rail=collapsed]/shell:[&_.rail-fade]:opacity-0 " +
+  "group-data-[rail=collapsed]/shell:[&_:is([role=alert],details>form)]:fixed " +
+  "group-data-[rail=collapsed]/shell:[&_:is([role=alert],details>form)]:bottom-3 " +
+  "group-data-[rail=collapsed]/shell:[&_:is([role=alert],details>form)]:left-[72px] " +
+  "group-data-[rail=collapsed]/shell:[&_:is([role=alert],details>form)]:w-60 " +
+  "group-data-[rail=collapsed]/shell:[&_:is([role=alert],details>form)]:border " +
+  "group-data-[rail=collapsed]/shell:[&_:is([role=alert],details>form)]:border-line " +
+  "group-data-[rail=collapsed]/shell:[&_:is([role=alert],details>form)]:shadow-float " +
+  "group-data-[rail=collapsed]/shell:[&_details>form]:rounded-control " +
+  "group-data-[rail=collapsed]/shell:[&_details>form]:bg-surface " +
+  "group-data-[rail=collapsed]/shell:[&_details>form]:pt-2";
 
 function NavList({
   role,
@@ -184,7 +204,7 @@ function NavList({
   role: "owner" | "staff";
   current?: NavKey;
   variant: Variant;
-  onNavigate: () => void;
+  onNavigate?: () => void;
 }) {
   return (
     <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pt-1 pb-2">
@@ -215,16 +235,24 @@ function NavList({
                 <span className="flex w-[22px] shrink-0 flex-col items-center">
                   <Icon
                     aria-hidden
-                    className={cn("size-[22px] shrink-0", variant === "rail" && "rail-icon")}
+                    className={cn(
+                      "size-[22px] shrink-0",
+                      // Expanded, the small name under the icon is unseen: centre the icon on its row.
+                      variant === "rail" &&
+                        "translate-y-(--rail-drop) group-data-[rail=collapsed]/shell:translate-y-0",
+                    )}
                     style={{ "--rail-drop": `${1 + 5.5 * text.split(" ").length}px` } as CSSProperties}
                     strokeWidth={1.75}
                   />
                   {variant === "rail" && (
-                    // Touch has no hover, so the collapsed rail names its icons
-                    // too, over two lines where a name needs them.
+                    // The collapsed rail names its icons too, over two lines
+                    // where a name needs them.
                     <small
                       aria-hidden
-                      className="rail-collapsed-only mt-0.5 w-[58px] text-center text-[10px] leading-[11px] font-medium"
+                      className={cn(
+                        collapsedOnly(variant),
+                        "mt-0.5 w-[58px] text-center text-[10px] leading-[11px] font-medium",
+                      )}
                     >
                       {text}
                     </small>
@@ -246,7 +274,7 @@ function Foot({
   session,
   variant,
   onNavigate,
-}: StaffNavigationProps & { variant: Variant; onNavigate: () => void }) {
+}: StaffNavigationProps & { variant: Variant; onNavigate?: () => void }) {
   return (
     <div className="shrink-0 border-t border-line py-2">
       {rate && <Rate rate={rate} variant={variant} onNavigate={onNavigate} />}
@@ -262,12 +290,12 @@ function Foot({
           <span className="block truncate text-caption text-ink-2">{person.detail}</span>
         </span>
       </div>
-      {session}
+      <div className={cn(variant === "rail" && collapsedSession)}>{session}</div>
     </div>
   );
 }
 
-function Rate({ rate, variant, onNavigate }: { rate: RailRate; variant: Variant; onNavigate: () => void }) {
+function Rate({ rate, variant, onNavigate }: { rate: RailRate; variant: Variant; onNavigate?: () => void }) {
   const unset = rate.value === null;
   const warn = unset || rate.stale;
   const said = unset

@@ -18,7 +18,9 @@ import {
   sqlStateOf,
   TOO_MANY_INVITES,
 } from "@/lib/invites";
+import { enteredRestaurant } from "./admin-entry";
 import { currentIdentity, sessionPlatformAdmin } from "./index";
+import type { TenantContext } from "./scope";
 
 /**
  * The platform-admin seam: who the admin is, and the only code that calls the
@@ -237,6 +239,32 @@ export async function leaveRestaurant(admin: PlatformAdminContext) {
   await getAdminDb().execute(
     sql`select platform_leave_restaurant(${admin.platformAdminId}, ${admin.sessionId})`,
   );
+}
+
+/**
+ * Does something in one restaurant for the admin without moving them: enters it
+ * (audited, with the shadow row to act through, S-28), runs `act` as that
+ * tenant, then puts the session back where it was.
+ */
+export async function actingIn<T>(
+  admin: PlatformAdminContext,
+  restaurantId: string,
+  act: (ctx: TenantContext) => Promise<T>,
+): Promise<T | { problem: "no_restaurant" }> {
+  const before = await enteredRestaurant(admin.sessionId);
+  const entered = await enterRestaurant(admin, restaurantId);
+  if ("problem" in entered) return entered;
+  try {
+    return await act({
+      restaurantId,
+      staffId: entered.id,
+      role: "owner",
+      platformAdminId: admin.platformAdminId,
+    });
+  } finally {
+    if (!before) await leaveRestaurant(admin);
+    else if (before.restaurantId !== restaurantId) await enterRestaurant(admin, before.restaurantId);
+  }
 }
 
 /**

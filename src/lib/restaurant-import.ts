@@ -48,9 +48,9 @@ const messages = {
   noSlug: "Add a public address (slug): one can't be made from this name.",
   slugTaken: addressTaken,
   ownerTaken:
-    "The restaurant was created, but not its owner: that email is already in use. Add the owner from the restaurant's card.",
-  ownerNotMade: "The restaurant was created, but not its owner. Add the owner from the restaurant's card.",
-  inviteNotSent: "The owner was added, but the invite email didn't go. Send it again from the restaurant's card.",
+    "The restaurant was created, but not its restaurant admin: that email is already in use. Add them from the restaurant's card.",
+  ownerNotMade: "The restaurant was created, but not its restaurant admin. Add them from the restaurant's card.",
+  inviteNotSent: "The restaurant admin was added, but the invite email didn't go. Send it again from the restaurant's card.",
 };
 
 async function plan(admin: Admin, rows: Row[]) {
@@ -120,7 +120,7 @@ const read = (csv: string) => {
   if (table.ok && table.rows.length > RESTAURANTS_MAX_ROWS) {
     return {
       ok: false as const,
-      error: `The file has ${table.rows.length} restaurants. Import at most ${RESTAURANTS_MAX_ROWS} at a time, since each owner is emailed.`,
+      error: `The file has ${table.rows.length} restaurants. Import at most ${RESTAURANTS_MAX_ROWS} at a time, since each restaurant admin is emailed.`,
     };
   }
   return table;

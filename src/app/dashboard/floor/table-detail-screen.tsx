@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft, MessageSquare, Undo2 } from "lucide-react";
+import { Ban, ChevronLeft, CircleX, MessageSquare, Undo2 } from "lucide-react";
 import { z } from "zod";
 import { ActionForm, type Confirmation, PageRefusalAlert, PageRefusals } from "@/app/dashboard/action-form";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
+import { RowMenu, RowMenuItem } from "@/components/ui/row-menu";
 import { StatusPill } from "@/components/ui/status-pill";
 import { localTime } from "@/lib/booking-engine";
 import { REOPEN_WINDOW_MINUTES } from "@/lib/closing";
@@ -29,6 +30,9 @@ const closedWords = {
   in_app_payment: "paid in the app",
   pos_payment: "paid at the till",
 } as const;
+
+/** A "..." without a box, so a list of lines isn't a column of buttons. */
+const menuTrigger = "border-transparent bg-transparent text-ink-2 hover:text-ink";
 
 /** Whether a line can still be voided: not delivered (it was eaten) or voided already. */
 const voidable = (status: LineStatus) => status !== "delivered" && status !== "voided";
@@ -66,7 +70,8 @@ const reasonField = (hint: string): Confirmation["reason"] => ({
 /**
  * One table's open session (spec 06): every order and line with the customer's
  * name, the note and the status, Mark delivered on lines that are done, Void on
- * lines not yet delivered and Reject on orders with any (#73, S-36), and Clear
+ * lines not yet delivered and Reject on orders with any (#73, S-36), both behind
+ * a "..." menu so the normal action stands alone, and Clear
  * table and Force-close for the session (#74), pinned to the bottom. Void,
  * Reject and Force-close take their reason in a dialog (S-41). Each line shows
  * the price it froze when ordered, times its quantity (struck through once
@@ -112,7 +117,7 @@ export async function TableDetailScreen({ tableId, now }: { tableId: string; now
             <span className="tabular-nums">
               {session
                 ? `Open since ${localTime(session.openedAt, timezone)}, ${openFor(session.openedAt, at)}`
-                : "Free. No open session."}
+                : "Free"}
             </span>
           }
           actions={<RefreshAction href={`/dashboard/floor/${table.id}`} />}
@@ -120,7 +125,8 @@ export async function TableDetailScreen({ tableId, now }: { tableId: string; now
       </div>
 
       {!session ? (
-        reopenable && (
+        <>
+        {reopenable && (
           <Card as="section" className="flex flex-col gap-3 p-5">
             <h2 className="text-lead font-semibold">Last session</h2>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 tabular-nums">
@@ -144,7 +150,14 @@ export async function TableDetailScreen({ tableId, now }: { tableId: string; now
               </ActionForm>
             </div>
           </Card>
-        )
+        )}
+          <Link
+            href="/dashboard/bookings#walk-in"
+            className={cn(buttonVariants({ variant: "secondary", size: "staff" }), "self-start")}
+          >
+            Seat a walk-in
+          </Link>
+        </>
       ) : (
         <>
           {session.waiterRequestedAt && (
@@ -173,21 +186,29 @@ export async function TableDetailScreen({ tableId, now }: { tableId: string; now
                     </span>
                   </h2>
                   {order.items.some((item) => voidable(item.status)) && (
-                    <ActionForm
-                      action={`/api/orders/${order.id}/reject`}
-                      confirmation={{
-                        title: `Reject ${order.customerName}'s order?`,
-                        description: "Every item not yet delivered is voided and comes off the kitchen board.",
-                        confirmLabel: "Reject order",
-                        reason: reasonField("Required. Recorded on each voided item."),
-                      }}
-                    >
-                      <Button type="submit" variant="danger-ghost" size="compact">
-                        Reject order
-                      </Button>
-                    </ActionForm>
+                    <RowMenu label={`More for ${order.customerName}'s order`} className={menuTrigger}>
+                      <RowMenuItem icon={<CircleX />} tone="danger" form={`reject-${order.id}`}>
+                        Reject order…
+                      </RowMenuItem>
+                    </RowMenu>
                   )}
                 </header>
+                {/* The menu's form: a refusal shows here; empty, it takes no room. */}
+                {order.items.some((item) => voidable(item.status)) && (
+                  <ActionForm
+                    id={`reject-${order.id}`}
+                    action={`/api/orders/${order.id}/reject`}
+                    className="px-4 py-2 empty:hidden"
+                    confirmation={{
+                      title: `Reject ${order.customerName}'s order?`,
+                      description: "Every item not yet delivered is voided and comes off the kitchen board.",
+                      confirmLabel: "Reject order",
+                      reason: reasonField("Required. Recorded on each voided item."),
+                    }}
+                  >
+                    {null}
+                  </ActionForm>
+                )}
                 <ul className="divide-y divide-line">
                   {order.items.map((item) => {
                     const settled = !voidable(item.status);
@@ -204,7 +225,7 @@ export async function TableDetailScreen({ tableId, now }: { tableId: string; now
                         >
                           {item.quantity} ×
                         </span>
-                        <span className="flex min-w-0 flex-col gap-0.5">
+                        <div className="flex min-w-0 flex-col gap-0.5">
                           <span
                             className={cn(
                               "text-lead",
@@ -220,7 +241,22 @@ export async function TableDetailScreen({ tableId, now }: { tableId: string; now
                               {item.note}
                             </span>
                           )}
-                        </span>
+                          {voidable(item.status) && (
+                            <ActionForm
+                              id={`void-${item.id}`}
+                              action={`/api/order-items/${item.id}/void`}
+                              className="pt-2 empty:hidden"
+                              confirmation={{
+                                title: `Void ${item.quantity} × ${item.name}?`,
+                                description: `It comes off ${order.customerName}'s order and the kitchen board.`,
+                                confirmLabel: "Void item",
+                                reason: reasonField("Required. Recorded with the void."),
+                              }}
+                            >
+                              {null}
+                            </ActionForm>
+                          )}
+                        </div>
                         <Money
                           amounts={item.price}
                           mode={currencyMode}
@@ -233,25 +269,23 @@ export async function TableDetailScreen({ tableId, now }: { tableId: string; now
                           <StatusPill status={item.status} className={cn(item.status === "delivered" && "px-1")} />
                           {item.status === "done" && (
                             <ActionForm action={`/api/order-items/${item.id}/deliver`}>
-                              <Button type="submit" size="compact">
+                              <Button type="submit" size="staff">
                                 Mark delivered
                               </Button>
                             </ActionForm>
                           )}
-                          {voidable(item.status) && (
-                            <ActionForm
-                              action={`/api/order-items/${item.id}/void`}
-                              confirmation={{
-                                title: `Void ${item.quantity} × ${item.name}?`,
-                                description: `It comes off ${order.customerName}'s order and the kitchen board.`,
-                                confirmLabel: "Void item",
-                                reason: reasonField("Required. Recorded with the void."),
-                              }}
+                          {voidable(item.status) ? (
+                            <RowMenu
+                              label={`More for ${item.quantity} × ${item.name}`}
+                              className={cn(menuTrigger, "max-sm:ml-auto")}
                             >
-                              <Button type="submit" variant="danger-ghost" size="compact">
-                                Void
-                              </Button>
-                            </ActionForm>
+                              <RowMenuItem icon={<Ban />} tone="danger" form={`void-${item.id}`}>
+                                Void item…
+                              </RowMenuItem>
+                            </RowMenu>
+                          ) : (
+                            // Keeps the statuses in line with the rows that have a menu.
+                            <span aria-hidden className="hidden w-12 sm:block" />
                           )}
                         </span>
                       </li>
@@ -273,11 +307,11 @@ export async function TableDetailScreen({ tableId, now }: { tableId: string; now
       <PageRefusalAlert className="scroll-mb-48 rounded-card border border-danger bg-surface px-4 py-3" />
       {session && (
         <div className="sticky bottom-0 z-10 -mx-4 mt-auto -mb-6 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-4 py-3 shadow-[0_-6px_18px_rgb(var(--shadow)/0.06)] md:-mx-8 md:-mb-8 md:px-8">
-          <p className="max-w-[34ch] text-caption text-ink-2">
-            {outstanding.length === 0
-              ? "Every item is delivered or voided: the table can be cleared."
-              : "Clear table works once every item is delivered or voided."}
-          </p>
+          {outstanding.length > 0 && (
+            <p className="max-w-[34ch] text-caption text-ink-2">
+              Deliver or void {outstanding.length} {outstanding.length === 1 ? "item" : "items"} to clear the table.
+            </p>
+          )}
           <div className="flex flex-1 justify-end gap-2">
             <ActionForm
               action={`/api/floor/${table.id}/force-close`}

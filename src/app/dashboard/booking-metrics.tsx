@@ -9,12 +9,12 @@ const NOT_YET = "Not yet";
 function Metric({ label, value, detail }: { label: string; value: string; detail: string }) {
   const empty = value === NOT_YET;
   return (
-    <div className="flex min-w-0 flex-col gap-1 p-4 sm:p-5">
-      <dt className="text-caption font-medium text-ink-2 sm:min-h-[2lh]">{label}</dt>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-3 sm:px-5">
+      <dt className="text-body font-medium text-ink">{label}</dt>
       <dd
         className={cn(
-          "font-semibold tracking-[-0.01em] tabular-nums",
-          empty ? "text-lead text-ink-2" : "text-display text-ink",
+          "col-start-2 row-span-2 row-start-1 text-lead font-semibold tabular-nums",
+          empty ? "text-ink-2" : "text-ink",
         )}
       >
         {value}
@@ -33,7 +33,7 @@ function Metric({ label, value, detail }: { label: string; value: string; detail
 export function BookingMetricsPanel({ metrics }: { metrics: BookingMetrics }) {
   const { onlineShare, noShowRate } = metrics;
   return (
-    <dl className="grid grid-cols-1 divide-y divide-line rounded-card border border-line bg-surface sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+    <dl className="divide-y divide-line rounded-card border border-line bg-surface">
       <Metric
         label="Booked online"
         value={onlineShare === null ? NOT_YET : percent(onlineShare)}

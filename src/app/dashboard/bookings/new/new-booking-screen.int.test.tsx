@@ -92,7 +92,7 @@ describe("add booking", () => {
 
     expect(html).toContain("The restaurant is closed on that day.");
     expect(html).toContain("Staff holiday");
-    expect(html).not.toContain("no service period");
+    expect(html).not.toContain("No times on this day");
     expect(html).not.toContain('name="name"');
   });
 
@@ -123,7 +123,7 @@ describe("add booking", () => {
     expect(html).toContain("There are no times on that day, and the restaurant is closed for part of it.");
     expect(html).toContain("12:00 to 23:00");
     expect(html).toContain("Private event");
-    expect(html).not.toContain("no service period");
+    expect(html).not.toContain("No times on this day");
     expect(html).not.toContain('name="name"');
   });
 
@@ -137,7 +137,7 @@ describe("add booking", () => {
     expect(html).toContain("The restaurant is closed on that day.");
     expect(html).toContain("Morning");
     expect(html).toContain("Evening");
-    expect(html).not.toContain("no service period");
+    expect(html).not.toContain("No times on this day");
   });
 
   it("a closure that leaves times says nothing in their place", async () => {

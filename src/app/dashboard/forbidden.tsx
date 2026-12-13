@@ -10,14 +10,14 @@ export default function Forbidden() {
   return (
     <StatusPage
       icon={<ShieldX strokeWidth={1.75} />}
-      title="Only an owner can open this page"
+      title="Only an admin can open this page"
       actions={
         <Link href="/dashboard" className={cn(buttonVariants({ size: "staff", className: "w-full" }), pressable)}>
           Go to Home
         </Link>
       }
     >
-      Ask an owner of your restaurant if you need something changed here, or to make you an owner.
+      Ask an admin of your restaurant if you need something changed here, or to make you an admin.
     </StatusPage>
   );
 }

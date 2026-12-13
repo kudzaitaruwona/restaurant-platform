@@ -466,7 +466,7 @@ describe("/dashboard/menu", () => {
     expect(html).toContain(`href="#category-${mains}"`);
     expect(html).toContain(`id="category-${mains}"`);
     expect(html).toContain("Collapse all");
-    expect(html).toContain("Hide items");
+    expect(html).toMatch(/aria-expanded="true"[^>]*><span class="sr-only">Hide <\/span>1 item</);
   });
 
   it("gives staff the finder too, since they use it to mark items sold out", async () => {
@@ -552,7 +552,7 @@ describe("/dashboard/menu", () => {
   it("shows staff a plain empty menu, with no form", async () => {
     session.tenant = { ...tenant, role: "staff" };
     const html = await screen(MenuScreen);
-    expect(html).toContain("The owner hasn&#x27;t added anything to the menu.");
+    expect(html).toContain("Your admin hasn&#x27;t added anything to the menu.");
     expect(html).not.toContain("Start your menu with a category");
     expect(html).not.toContain('action="/api/menu/categories"');
   });
@@ -871,7 +871,8 @@ describe("/dashboard/menu editing", () => {
     expect(before).not.toBeNull();
     expect(await photo()).toBe(before);
     const html = await screen(MenuScreen);
-    const editor = html.slice(html.indexOf("<details"), html.indexOf("</details>"));
+    const from = html.lastIndexOf("<details", html.indexOf("Edit Goat stew</span>"));
+    const editor = html.slice(from, html.indexOf("</details>", from));
     expect(editor).toContain('aria-label="Change photo for Goat stew"');
     expect(editor).toContain(`action="/api/menu/items/${itemId}"`);
   });
@@ -1332,7 +1333,7 @@ describe("/dashboard/tables, managing", () => {
     expect(html).toContain(`action="/api/tables/${id}/move"`);
     expect(html).toContain(`action="/api/tables/${id}/archive"`);
     // Wraps between its two words, never inside one (#94).
-    expect(html).toMatch(/<span class="wrap-normal">Bookable online<\/span>/);
+    expect(html).toMatch(/<span class="wrap-normal md:sr-only">Bookable online<\/span>/);
     // The second table's box is not ticked, the first's is.
     const [first, second] = html.split("<li").slice(1);
     expect(first).toContain('checked=""');
@@ -1354,9 +1355,9 @@ describe("/dashboard/tables, managing", () => {
 
     const [first, second] = (await screen(TablesScreen)).split("<li").slice(1);
 
-    // The move buttons are icon buttons named "Move table A up" and so on (S-41).
+    // Move up and Move down are items of the row's More menu, off at the ends.
     const disabled = (direction: string) =>
-      new RegExp(`<button(?=[^>]*disabled="")[^>]*aria-label="Move table [^"]+ ${direction}"`);
+      new RegExp(`<button(?=[^>]*aria-disabled="true")[^>]*form="table-[^"]+-${direction}"`);
     expect(first.match(disabled("up"))).not.toBeNull();
     expect(first.match(disabled("down"))).toBeNull();
     expect(second.match(disabled("down"))).not.toBeNull();
@@ -2067,10 +2068,10 @@ describe("/dashboard/staff", () => {
     const html = await screen(StaffScreen);
 
     expect(html).toContain('<option value="staff" selected="">Staff</option>');
-    expect(html).not.toContain("no owner yet");
+    expect(html).not.toContain("no restaurant admin yet");
   });
 
-  it("offers Owner as the role by default to a restaurant with no owner, which refuses staff first", async () => {
+  it("offers Admin as the role by default to a restaurant with no owner, which refuses staff first", async () => {
     // An admin inside an ownerless restaurant: no one on the team, only the shadow row.
     const restaurantId = crypto.randomUUID();
     await owner.db.insert(restaurants).values({
@@ -2084,13 +2085,13 @@ describe("/dashboard/staff", () => {
 
     const html = await screen(StaffScreen);
 
-    expect(html).toContain('<option value="owner" selected="">Owner</option>');
+    expect(html).toContain('<option value="owner" selected="">Admin</option>');
     const before = selectKey(await StaffScreen(), "role");
     await addStaff(post("/api/staff", newPerson("owner")));
     // A new key: the select mounted as Owner would otherwise stay on it, and the
     // next person added would be a second owner.
     expect(selectKey(await StaffScreen(), "role")).not.toBe(before);
-    expect(html).toContain("no owner yet, so the first person added is its owner");
+    expect(html).toContain("no restaurant admin yet, so the first person added becomes one");
   });
 
   it("asks before changing anyone's role, and warns you when it's your own", async () => {
@@ -2100,9 +2101,9 @@ describe("/dashboard/staff", () => {
 
     expect(html).toContain("Make yourself staff?");
     expect(html).toContain("You&#x27;ll lose access");
-    expect(html).toContain("Make New staff an owner?");
+    expect(html).toContain("Make New staff an admin?");
     expect(html).toContain("Deactivate yourself?");
-    expect(html).toContain("Another owner can reactivate you later from this page.");
+    expect(html).toContain("Another admin can reactivate you later from this page.");
     expect(html).toContain("Deactivate New staff?");
     expect(html).toContain("They&#x27;ll be signed out at once");
   });
@@ -2247,7 +2248,7 @@ describe("/dashboard/staff", () => {
         .where(eq(staff.email, person.email));
       await deactivate(post(`/api/staff/${id}/deactivate`), params(id));
 
-      expect(await screen(StaffScreen)).toContain("Reactivating another owner goes over that");
+      expect(await screen(StaffScreen)).toContain("Reactivating another admin goes over that");
       expect((await reactivate(post(`/api/staff/${id}/reactivate`), params(id))).status).toBe(303);
       expect(await screen(StaffScreen)).toContain(overLimit);
     });
@@ -2282,7 +2283,7 @@ describe("the staff routes", () => {
       await changeRole(post("/role", { role: "staff" }), params(tenant.staffId)),
     ]) {
       expect(response.status).toBe(409);
-      expect((await response.json()).error).toContain("at least one active owner");
+      expect((await response.json()).error).toContain("at least one active admin");
     }
   });
 

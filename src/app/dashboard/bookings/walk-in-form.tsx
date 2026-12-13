@@ -38,7 +38,7 @@ export function WalkInForm({ tables }: { tables: WalkInTable[] }) {
         savedMessage="Walk-in seated."
         className="flex flex-wrap items-end gap-3 md:gap-4 [&>[role=alert]]:basis-full [&>[role=status]]:basis-full"
       >
-        <h2 id="walk-in" className="basis-full text-lead font-semibold md:mr-auto md:basis-auto md:self-center">
+        <h2 id="walk-in" className="basis-full text-lead font-semibold md:basis-auto md:self-center">
           Seat a walk-in
         </h2>
         <Field label="Table" className="min-w-0 flex-1 md:w-48 md:flex-none">

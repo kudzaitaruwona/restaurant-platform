@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { Calendar, Clock, MessageCircle, Phone, Users } from "lucide-react";
+import { MessageCircle, Phone, Users } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { ChoiceChip } from "@/components/ui/chip";
 import { getBookingPage, largePartyMessage } from "@/lib/bookings";
@@ -26,8 +26,7 @@ const choiceRow =
   "-mx-4 flex gap-2 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0";
 
 /** A question's heading: party size, date, available times. */
-const questionLabel =
-  "mb-3 flex items-center gap-2 p-0 text-body font-semibold text-ink [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-ink-2";
+const questionLabel = "mb-3 p-0 text-body font-semibold text-ink";
 
 const partyChip = "min-w-11 shrink-0 [&>span]:px-3 [&>span]:tabular-nums";
 
@@ -147,26 +146,23 @@ export default async function Page({ params, searchParams }: PageProps<"/r/[slug
             <div className="flex flex-col gap-1 rounded-card bg-surface-2 p-4">
               <p>Online booking isn&apos;t available right now.</p>
               {contactPhone && (
-                <p className="text-body text-ink-2">
-                  To book, call{" "}
+                <>
+                  <p className="text-body text-ink-2">To book, call the restaurant.</p>
                   <a
-                    className="text-ink tabular-nums underline underline-offset-2"
+                    className={cn(buttonVariants({ variant: "secondary" }), "mt-2 self-start tabular-nums")}
                     href={`tel:${contactPhone}`}
                   >
+                    <Phone aria-hidden className="size-[18px]" />
                     {displayPhone(contactPhone)}
                   </a>
-                  .
-                </p>
+                </>
               )}
             </div>
           ) : (
             <Choices>
               <form method="get" className="flex flex-col gap-7">
                 <fieldset className="m-0 min-w-0 border-0 p-0">
-                  <legend className={questionLabel}>
-                    <Users aria-hidden />
-                    Party size
-                  </legend>
+                  <legend className={questionLabel}>Party size</legend>
                   <ChoiceRow className={choiceRow}>
                     {Array.from({ length: page.maxParty }, (_, index) => index + 1).map((size) => (
                       <ChoiceChip
@@ -195,10 +191,7 @@ export default async function Page({ params, searchParams }: PageProps<"/r/[slug
                 </fieldset>
 
                 <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
-                  <legend className={questionLabel}>
-                    <Calendar aria-hidden />
-                    Date
-                  </legend>
+                  <legend className={questionLabel}>Date</legend>
                   <ChoiceRow className={choiceRow}>
                     {page.dates.map((day, index) => (
                       <DateChip
@@ -266,10 +259,7 @@ export default async function Page({ params, searchParams }: PageProps<"/r/[slug
 
               {times && party && date && (
                 <section className={cn("flex flex-col gap-3", clearedWhenChanged)} aria-label="Available times">
-                  <p className={cn(questionLabel, "m-0")}>
-                    <Clock aria-hidden />
-                    {`Available times on ${date.label}`}
-                  </p>
+                  <h2 className={cn(questionLabel, "m-0")}>{`Available times on ${date.label}`}</h2>
                   <TimeGrid party={party} date={date.date} dateLabel={date.label} times={times} />
                 </section>
               )}

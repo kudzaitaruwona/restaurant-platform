@@ -4,7 +4,7 @@ import { formSaved } from "./form-response";
 import type { StaffChange } from "./staff-management";
 
 /** A restaurant's first staff record is its owner (S-26): adding and reactivating say so alike. */
-export const NEEDS_OWNER_FIRST = "This restaurant has no owner yet, so add its owner first.";
+export const NEEDS_OWNER_FIRST = "There's no restaurant admin yet, so add one first.";
 
 /** The id in a staff route. A malformed one is a 404, like an unknown one. */
 export async function staffIdFrom(params: Promise<{ staffId: string }>) {
@@ -18,7 +18,7 @@ export function staffChangeResponse(outcome: StaffChange, request: Request) {
   if (outcome === "not_found") notFound();
   if (outcome === "last_owner") {
     return Response.json(
-      { error: "A restaurant needs at least one active owner. Make someone else an owner first." },
+      { error: "A restaurant needs at least one active admin. Make someone else an admin first." },
       { status: 409 },
     );
   }

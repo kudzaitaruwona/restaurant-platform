@@ -1,3 +1,4 @@
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { cardClassName } from "@/components/ui/card";
@@ -56,41 +57,41 @@ export async function BookingSettingsScreen() {
 
       <section className={card} aria-labelledby="online-booking">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="online-booking" className="flex items-center gap-3 text-title font-semibold">
+          <h2 id="online-booking" className="text-title font-semibold">
             Online booking is {settings.enabled ? "on" : "off"}
-            <span
-              aria-hidden
-              className={cn(
-                "size-2.5 rounded-full",
-                settings.enabled ? "bg-accent" : "border border-ink-2",
-              )}
-            />
           </h2>
           <ActionForm action="/api/bookings/settings/enabled" className="flex flex-col items-start gap-2 sm:items-end">
             <input type="hidden" name="enabled" value={settings.enabled ? "false" : "true"} />
-            <Button type="submit" size="staff" variant={settings.enabled ? "secondary" : "primary"}>
+            {/* Quiet while something is missing; a press still gets the server's answer. */}
+            <Button
+              type="submit"
+              size="staff"
+              variant={settings.enabled || missing.length > 0 ? "secondary" : "primary"}
+              aria-describedby={!settings.enabled && missing.length > 0 ? "booking-missing" : undefined}
+            >
               {settings.enabled ? "Turn online booking off" : "Turn online booking on"}
             </Button>
           </ActionForm>
         </div>
         {missing.length > 0 && (
-          <Notice tone="attention" title="Before you can turn it on:" className="mt-4">
-            <ul className="list-disc pl-5">
-              {missing.map((item) => (
-                <li key={item}>
-                  {gateMessages[item]}:{" "}
-                  <Link href={gateLinks[item].href} className="font-medium underline underline-offset-4">
-                    {gateLinks[item].label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Notice>
+          <div id="booking-missing" className="mt-4">
+            <Notice tone="attention" title="Before you can turn it on:">
+              <ul className={cn(missing.length > 1 && "list-disc pl-5")}>
+                {missing.map((item) => (
+                  <li key={item}>
+                    {gateMessages[item]}:{" "}
+                    <Link href={gateLinks[item].href} className="font-medium underline underline-offset-4">
+                      {gateLinks[item].label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Notice>
+          </div>
         )}
         <p className="mt-3 text-caption text-ink-2">
           Online booking switches itself off if you delete the last service period, archive the
           last table that can be booked, make that table walk-ins only, or clear the contact phone.
-          Put back what&apos;s missing to turn it on again.
         </p>
       </section>
 
@@ -121,21 +122,38 @@ export async function BookingSettingsScreen() {
           Service periods
         </h2>
         <p className="mt-1 text-body text-ink-2">
-          When guests can book, in {readiness.timezone} time. A day can have several, like lunch
-          and dinner. They can&apos;t overlap or run past midnight. The last booking time is the
-          latest a guest can start; closing is when service ends.
+          Times are {readiness.timezone} time. Periods can&apos;t overlap or run past midnight.
         </p>
         <div className="mt-2 divide-y divide-line">
           {weekdayOrder.map((weekday) => {
             const today = periods.filter((period) => period.weekday === weekday);
+            const day = weekdayNames[weekday];
+            const lastOne = settings.enabled && periods.length === 1;
             return (
-              <SavedPlace key={weekday} className="flex flex-col gap-3 py-4 last:pb-0">
-                <h3 className="text-lead font-semibold">{weekdayNames[weekday]}</h3>
-                {today.length === 0 && <p className="text-caption text-ink-2">No service periods.</p>}
-                {today.map((period) => (
-                  <div key={period.id} className="flex flex-col gap-2">
-                    <div className="flex flex-col gap-2 md:flex-row md:items-end md:gap-3">
-                      <div className="min-w-0 flex-1">
+              <SavedPlace
+                key={weekday}
+                className="grid gap-x-4 py-2 last:pb-0 md:grid-cols-[7rem_minmax(0,1fr)]"
+              >
+                <h3 className="pt-2.5 text-lead font-semibold">{day}</h3>
+                <div className="flex min-w-0 flex-col">
+                  {today.map((period) => (
+                    <details key={period.id}>
+                      <summary className={cn(rowSummary, "flex w-full justify-between")}>
+                        <span className="min-w-0">
+                          <span className="font-semibold">{period.name}</span>{" "}
+                          <span className="text-ink-2 tabular-nums">
+                            {period.opensAt} to {period.closesAt}, last booking {period.lastBookingAt}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-caption font-medium underline underline-offset-4">
+                          Edit<span className="sr-only"> {period.name} on {day}</span>
+                        </span>
+                      </summary>
+                      <div
+                        role="group"
+                        aria-label={`${period.name} on ${day}`}
+                        className="flex flex-col gap-2 pt-1 pb-3"
+                      >
                         <ActionForm
                           action={`/api/bookings/periods/${period.id}`}
                           savedMessage="Saved."
@@ -143,51 +161,56 @@ export async function BookingSettingsScreen() {
                         >
                           <PeriodFields period={period} />
                           <Button type="submit" variant="secondary" size="staff">
-                            Save
+                            Save<span className="sr-only"> {period.name} on {day}</span>
                           </Button>
                         </ActionForm>
-                      </div>
-                      <div className="md:w-24">
-                        <ActionForm
-                          action={`/api/bookings/periods/${period.id}/delete`}
-                          confirmation={{
-                            title: `Delete ${period.name} on ${weekdayNames[weekday]}?`,
-                            description:
-                              settings.enabled && periods.length === 1
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <CopyPeriodForm period={period} />
+                          <ActionForm
+                            action={`/api/bookings/periods/${period.id}/delete`}
+                            confirmation={{
+                              title: `Delete ${period.name} on ${day}?`,
+                              description: lastOne
                                 ? "It's the last service period, so online booking will switch off."
                                 : undefined,
-                            confirmLabel: "Delete period",
-                            cancelLabel: "Keep it",
-                          }}
-                          savedMessage={`Deleted ${period.name} on ${weekdayNames[weekday]}.${
-                            settings.enabled && periods.length === 1
-                              ? " It was the last service period, so online booking is switched off."
-                              : ""
-                          }`}
+                              confirmLabel: "Delete period",
+                              cancelLabel: "Keep it",
+                            }}
+                            savedMessage={`Deleted ${period.name} on ${day}.${
+                              lastOne ? " It was the last service period, so online booking is switched off." : ""
+                            }`}
+                          >
+                            <Button type="submit" variant="danger-ghost" size="compact">
+                              Delete<span className="sr-only"> {period.name} on {day}</span>
+                            </Button>
+                          </ActionForm>
+                        </div>
+                      </div>
+                    </details>
+                  ))}
+                  <div className="flex flex-wrap items-start gap-x-4">
+                    {today.length === 0 && <p className="py-2.5 text-ink-2">No service periods.</p>}
+                    <details className="open:basis-full">
+                      <summary className={cn(rowSummary, "inline-flex font-medium")}>
+                        <Plus aria-hidden className="size-4" />
+                        Add period<span className="sr-only"> on {day}</span>
+                      </summary>
+                      <div role="group" aria-label={`New period on ${day}`} className="pt-1 pb-3">
+                        <ActionForm
+                          action="/api/bookings/periods"
+                          resetOnSuccess
+                          savedMessage="Added."
+                          className={periodGrid}
                         >
-                          <Button type="submit" variant="danger-ghost" size="staff">
-                            Delete
+                          <input type="hidden" name="weekday" value={weekday} />
+                          <PeriodFields />
+                          <Button type="submit" variant="secondary" size="staff">
+                            Add period<span className="sr-only"> on {day}</span>
                           </Button>
                         </ActionForm>
                       </div>
-                    </div>
-                    <CopyPeriodForm period={period} />
+                    </details>
                   </div>
-                ))}
-                {/* Lined up with the periods above, whose Delete sits in the last 6rem. */}
-                <div className="md:pr-[6.75rem]">
-                  <ActionForm
-                    action="/api/bookings/periods"
-                    resetOnSuccess
-                    savedMessage="Added."
-                    className={periodGrid}
-                  >
-                    <input type="hidden" name="weekday" value={weekday} />
-                    <PeriodFields />
-                    <Button type="submit" variant="secondary" size="staff">
-                      Add period
-                    </Button>
-                  </ActionForm>
                 </div>
               </SavedPlace>
             );
@@ -200,11 +223,9 @@ export async function BookingSettingsScreen() {
           Closures
         </h2>
         <p className="mt-1 text-body text-ink-2">
-          Holidays and private events, in {readiness.timezone} time. Leave the times empty to
-          close whole days, from the start date to the end date; give both times to close part
-          of a day. Guests can&apos;t book any time whose sitting would run into a closure. A
-          closure can&apos;t be saved over a confirmed booking: you&apos;ll see the bookings
-          first, and cancel each one on the bookings page. To keep a guest, add them again at another time.
+          Holidays and private events, in {readiness.timezone} time. Leave the times empty to close
+          whole days, or give both to close part of a day. Guests can&apos;t book a sitting that
+          would run into a closure.
         </p>
         <SavedPlace className="mt-3 flex flex-col gap-3">
           <div className="divide-y divide-line border-y border-line">
@@ -227,7 +248,7 @@ export async function BookingSettingsScreen() {
                   {closure.reason && <span className="text-ink-2"> · {closure.reason}</span>}
                 </p>
                 <Button type="submit" variant="danger-ghost" size="staff">
-                  Remove
+                  Remove<span className="sr-only"> the closure on {closure.label}</span>
                 </Button>
               </ActionForm>
             ))}
@@ -294,6 +315,10 @@ export async function BookingSettingsScreen() {
 
 const card = cn(cardClassName, "p-4 md:p-6");
 
+/** A disclosure's summary as a row: the period, or "Add period". */
+const rowSummary =
+  "min-h-11 cursor-pointer list-none items-center gap-3 rounded-control py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden";
+
 /** Name, opens, last booking, closes and the button, in one row from 768px. */
 const periodGrid =
   "grid grid-cols-3 items-end gap-3 md:grid-cols-[minmax(0,1.3fr)_repeat(3,minmax(0,1fr))_7rem] [&>[role=alert]]:col-span-full [&>[role=status]]:col-span-full [&>button]:col-span-3 md:[&>button]:col-span-1 [&>label:first-of-type]:col-span-3 md:[&>label:first-of-type]:col-span-1";
@@ -302,7 +327,7 @@ const periodGrid =
 function CopyPeriodForm({ period }: { period: { id: string; name: string; weekday: number } }) {
   return (
     <details>
-      <summary className="min-h-11 w-fit cursor-pointer py-2 text-caption font-medium text-ink-2 underline underline-offset-4">
+      <summary className="min-h-10 w-fit cursor-pointer py-2 text-caption font-medium text-ink-2 underline underline-offset-4">
         Copy {period.name} to other days
       </summary>
       <ActionForm

@@ -46,7 +46,7 @@ npm run db:seed              # restaurants A and B and the platform admin, for D
 npm run dev
 ```
 
-Open http://localhost:3000, or http://localhost:3000/dashboard for the staff side. With `DEV_AUTH_BYPASS` set, the dev switcher on that page swaps between the five seeded identities: an owner and a staff member in each restaurant, and the platform admin, who lands on http://localhost:3000/admin. Owners also get `/dashboard/settings` and `/dashboard/staff`.
+Open http://localhost:3000, or http://localhost:3000/dashboard for the staff side. With `DEV_AUTH_BYPASS` set, the dev switcher on that page swaps between the five seeded identities: an admin and a staff member in each restaurant, and the platform admin, who lands on http://localhost:3000/admin. Admins also get `/dashboard/settings` and `/dashboard/staff`.
 
 With `DEV_AUTH_BYPASS` blank, sign in for real at http://localhost:3000/login (platform admin: `/login/admin`) with a seeded email such as `a-owner@dev.example.test`. This needs `AUTH_SECRET`. With `RESEND_API_KEY` blank, the link or code is printed to the server console. Google needs its own client.
 

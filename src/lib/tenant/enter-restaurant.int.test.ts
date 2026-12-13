@@ -529,7 +529,7 @@ describe("a restaurant with no owner yet, once entered", () => {
     const response = await addFromTheStaffScreen("staff", `first-${id}@example.test`);
 
     expect(response.status).toBe(409);
-    expect((await response.json()).error).toMatch(/owner/i);
+    expect((await response.json()).error).toBe("There's no restaurant admin yet, so add one first.");
     expect(await team(id)).toEqual([]);
     expect((await auditOf(id)).map(({ action }) => action)).toEqual(["restaurant.enter"]);
   });

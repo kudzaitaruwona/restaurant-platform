@@ -33,7 +33,7 @@ export function RefreshAction({ href }: { href: string }) {
     <>
       <Link
         href={href}
-        className={cn(buttonVariants({ variant: "secondary", size: "staff" }), "hidden md:inline-flex")}
+        className={cn(buttonVariants({ variant: "ghost", size: "staff" }), "hidden md:inline-flex")}
       >
         <RefreshCw aria-hidden />
         Refresh
@@ -78,7 +78,8 @@ export async function FloorScreen({ now }: { now?: Date } = {}) {
   return (
     <>
       <FloorLive initial={floorLive(floor, at)} timezone={timezone} />
-      <PageHeader title="Floor" actions={<RefreshAction href="/dashboard/floor" />} />
+      {/* On a phone the top bar already says Floor and holds Refresh. */}
+      <PageHeader title="Floor" className="max-md:sr-only" actions={<RefreshAction href="/dashboard/floor" />} />
       {tables.length === 0 ? (
         <div className="flex flex-col items-center gap-3 px-6 py-18 text-center">
           <span className="grid size-14 place-items-center rounded-card bg-surface-2 text-ink-2">
@@ -86,7 +87,7 @@ export async function FloorScreen({ now }: { now?: Date } = {}) {
           </span>
           <h2 className="text-title font-semibold">No tables yet</h2>
           <p className="max-w-[36ch] text-ink-2">
-            Once the owner adds tables under Tables, each one shows here, free or open.
+            {tenant.role === "owner" ? "Add tables under Tables." : "Ask an admin to add tables."}
           </p>
         </div>
       ) : (
@@ -155,7 +156,10 @@ export async function FloorScreen({ now }: { now?: Date } = {}) {
                         Last session can be reopened
                       </span>
                     )}
-                    {table.openedAt && (
+                    {table.openedAt && countLabels.every(([status]) => table.counts[status] === 0) && (
+                      <span className="mt-auto border-t border-line pt-3 text-ink-2">Nothing on order</span>
+                    )}
+                    {table.openedAt && countLabels.some(([status]) => table.counts[status] > 0) && (
                       <dl className="mt-auto grid grid-cols-4 border-t border-line pt-3 tabular-nums">
                         {countLabels.map(([status, label]) => {
                           const count = table.counts[status];

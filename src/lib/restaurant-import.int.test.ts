@@ -172,7 +172,7 @@ describe("importRestaurants", () => {
     expect(services.sent.some((sent) => sent.to.includes(invited))).toBe(true);
     expect(result.rows[0].notes.join(" ")).not.toMatch(/invite email didn't go/);
     expect(result.rows[1].notes).toContain(
-      "The owner was added, but the invite email didn't go. Send it again from the restaurant's card.",
+      "The restaurant admin was added, but the invite email didn't go. Send it again from the restaurant's card.",
     );
   });
 
@@ -186,7 +186,7 @@ describe("importRestaurants", () => {
 
     expect(result.imported).toBe(1);
     expect(result.rows[0].notes).toContain(
-      "The restaurant was created, but not its owner: that email is already in use. Add the owner from the restaurant's card.",
+      "The restaurant was created, but not its restaurant admin: that email is already in use. Add them from the restaurant's card.",
     );
     expect(await bySlug([`taken-owner-${id}`])).toHaveLength(1);
   });

@@ -30,8 +30,8 @@ export async function StaffNav() {
   });
 
   const person = tenant.platformAdminId
-    ? { name: "Platform admin", detail: "Owner access" }
-    : { name: me?.displayName ?? "", detail: tenant.role === "owner" ? "Owner" : "Staff" };
+    ? { name: "Platform admin", detail: "Admin access" }
+    : { name: me?.displayName ?? "", detail: tenant.role === "owner" ? "Admin" : "Staff" };
 
   let railRate: RailRate | undefined;
   if (tenant.role === "owner") {

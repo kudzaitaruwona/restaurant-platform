@@ -96,31 +96,34 @@ export async function addTable(
   table: NewTable,
 ): Promise<"saved" | "label_taken"> {
   try {
-    const { restaurantId } = ctx;
-    await withTenant(ctx, async (tx) => {
-      const [added] = await tx
-        .insert(diningTables)
-        .values({
-          ...table,
-          restaurantId,
-          qrToken: mintQrToken(),
-          sortOrder: sql`(
-            select coalesce(max(${diningTables.sortOrder}), -1) + 1 from ${diningTables}
-            where ${eq(diningTables.restaurantId, restaurantId)}
-          )`,
-        })
-        .returning({ id: diningTables.id });
-      await recordAdminAction(tx, ctx, {
-        action: "table.create",
-        entityType: "table",
-        entityId: added.id,
-      });
-    });
+    await withTenant(ctx, (tx) => insertTable(tx, ctx, table));
   } catch (error) {
     if (isLabelTaken(error)) return "label_taken";
     throw error;
   }
   return "saved";
+}
+
+/** addTable inside a transaction the caller holds; a taken label throws. */
+export async function insertTable(tx: TenantTransaction, ctx: Writer, table: NewTable) {
+  const { restaurantId } = ctx;
+  const [added] = await tx
+    .insert(diningTables)
+    .values({
+      ...table,
+      restaurantId,
+      qrToken: mintQrToken(),
+      sortOrder: sql`(
+        select coalesce(max(${diningTables.sortOrder}), -1) + 1 from ${diningTables}
+        where ${eq(diningTables.restaurantId, restaurantId)}
+      )`,
+    })
+    .returning({ id: diningTables.id });
+  await recordAdminAction(tx, ctx, {
+    action: "table.create",
+    entityType: "table",
+    entityId: added.id,
+  });
 }
 
 /** Whether the database refused a label already on a live table. */

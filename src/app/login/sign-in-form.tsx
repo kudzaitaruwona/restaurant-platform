@@ -28,13 +28,15 @@ type Step =
 /** Which button is working, so only that one says so. */
 type Pending = "link" | "code" | "verify" | "google";
 
-const refused =
-  "We couldn't sign you in. Check this is the email your restaurant has for you.";
+const refused = {
+  staff: "We couldn't sign you in. Check this is the email your restaurant has for you.",
+  admin: "We couldn't sign you in. Check this is your platform admin email.",
+};
 const expired = "That link has expired or was already used. Ask for a new one.";
 
-const messageFor = (error: string | null) => {
+const messageFor = (error: string | null, audience: Props["audience"]) => {
   if (!error) return undefined;
-  return error === "sign_in_refused" ? refused : expired;
+  return error === "sign_in_refused" ? refused[audience] : expired;
 };
 
 /** 254 characters is the most an address can have. */
@@ -94,10 +96,14 @@ export async function isWrongTry(response: Response) {
 }
 
 /** Words for a code that didn't sign anyone in. `wrongTries` counts this one if it was wrong. */
-export async function codeFailureMessage(response: Response, wrongTries: number) {
+export async function codeFailureMessage(
+  response: Response,
+  wrongTries: number,
+  audience: Props["audience"] = "staff",
+) {
   if (response.status === 429) return tooManyTriesMessage(response);
   const body = await response.clone().json().catch(() => undefined);
-  if (body?.code === "sign_in_refused") return refused;
+  if (body?.code === "sign_in_refused") return refused[audience];
   if (body?.code === "TOO_MANY_ATTEMPTS" || wrongTries >= WRONG_TRIES_ALLOWED) {
     return "That code has been used up after too many wrong tries. Request a new one.";
   }
@@ -155,7 +161,7 @@ export function SignInForm({ audience, destination, page }: Props) {
   const urlError = searchParams.get("error");
   // The words outlive the message being shown, so they stay in the closing
   // Reveal while it folds away.
-  const [message, setMessage] = useState(messageFor(urlError));
+  const [message, setMessage] = useState(messageFor(urlError, audience));
   const [showMessage, setShowMessage] = useState(Boolean(message));
   const error = showMessage ? message : undefined;
   const setError = (next: string | undefined) => {
@@ -284,7 +290,7 @@ export function SignInForm({ audience, destination, page }: Props) {
     if (response) {
       const tries = wrongTries + ((await isWrongTry(response)) ? 1 : 0);
       setWrongTries(tries);
-      setError(await codeFailureMessage(response, tries));
+      setError(await codeFailureMessage(response, tries, audience));
     }
     // Clear it and hand the field back, ready for the next try.
     setCode("");
@@ -468,7 +474,7 @@ export function SignInForm({ audience, destination, page }: Props) {
             variant="secondary"
             size="staff"
             className={button}
-            disabled={busy || !email}
+            disabled={busy}
             onClick={() => void sendCode()}
           >
             {label("code", "Email me a code instead", "Sending a code")}

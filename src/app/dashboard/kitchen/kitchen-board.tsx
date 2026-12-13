@@ -51,10 +51,10 @@ const columnHints: Record<BoardStatus, string> = {
   done: "Tap when delivered",
 };
 /** What an empty column is waiting for, so an empty board never looks broken. */
-const emptyColumns: Record<BoardStatus, [string, string]> = {
-  placed: ["No orders waiting", "New items appear here within 5 seconds."],
-  cooking: ["Nothing cooking", "Tap a placed item to start it."],
-  done: ["Nothing to take out", "Cooked items wait here."],
+const emptyColumns: Record<BoardStatus, string> = {
+  placed: "No orders waiting",
+  cooking: "Nothing cooking",
+  done: "Nothing to take out",
 };
 const statusNames: Record<ItemStatus, string> = {
   placed: "Placed",
@@ -217,7 +217,7 @@ export function KitchenBoard({ initial }: { initial: Changes }) {
 
   return (
     // 16px, or 19px on a wall screen: the board's type is in em, so it grows with it.
-    <div data-page-theme="dark" className="flex flex-col gap-4 text-[16px] min-[1600px]:text-[19px]">
+    <div data-page-theme="dark" className="flex flex-1 flex-col gap-4 text-[16px] min-[1600px]:text-[19px]">
       <ConnectionBar connection={connection} />
       <header className="flex min-h-12 flex-wrap items-center gap-4">
         <h1 className="text-[1.5em] font-semibold tracking-tight max-md:sr-only">Kitchen</h1>
@@ -228,8 +228,8 @@ export function KitchenBoard({ initial }: { initial: Changes }) {
             Sound on
           </span>
         ) : (
-          <Button size="staff" className="text-[1.0625em]" onClick={enableSound}>
-            <VolumeX aria-hidden />
+          <Button variant="secondary" size="staff" className="text-[1.0625em]" onClick={enableSound}>
+            <VolumeX aria-hidden className="text-attention-ink" />
             Tap to enable sound
           </Button>
         )}
@@ -238,13 +238,12 @@ export function KitchenBoard({ initial }: { initial: Changes }) {
       <div
         data-stale={live ? undefined : "true"}
         className={cn(
-          "grid grid-cols-1 gap-y-8 transition-[opacity,filter] duration-200 ease-out md:grid-cols-3",
+          "grid grid-cols-1 gap-y-8 transition-[opacity,filter] duration-200 ease-out md:flex-1 md:grid-cols-3",
           !live && "opacity-55 saturate-[.6]",
         )}
       >
         {columns.map((column) => {
           const count = column.groups.reduce((sum, group) => sum + group.items.length, 0);
-          const [emptyTitle, emptyHint] = emptyColumns[column.status];
           return (
             <section
               key={column.status}
@@ -264,10 +263,7 @@ export function KitchenBoard({ initial }: { initial: Changes }) {
                 <span className="ml-auto text-[.8125em] text-ink-2">{columnHints[column.status]}</span>
               </div>
               {column.groups.length === 0 && (
-                <p className="rounded-card border border-dashed border-line px-4 py-8 text-center text-[1.0625em] text-ink-2">
-                  <strong className="mb-1 block text-[1.18em] font-semibold text-ink">{emptyTitle}</strong>
-                  {emptyHint}
-                </p>
+                <p className="py-6 text-center text-[1.0625em] text-ink-2">{emptyColumns[column.status]}</p>
               )}
               {column.groups.map((group) => (
                 <Ticket
@@ -444,7 +440,8 @@ function ItemRow({
       <button
         type="button"
         disabled={pending}
-        aria-label={`${forwardWords[item.status]}: ${item.quantity} × ${item.name}, ${tableName(item.table)}`}
+        // The label replaces the content, so it carries the note too.
+        aria-label={`${forwardWords[item.status]}: ${item.quantity} × ${item.name}, ${tableName(item.table)}${item.note ? `. Note: ${item.note}` : ""}`}
         className={cn(
           "grid min-h-16 w-full min-w-0 touch-manipulation grid-cols-[3em_minmax(0,1fr)] items-start gap-x-2 py-3 pr-4 pl-4 text-left transition-colors duration-150 ease-out outline-none select-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-accent-soft disabled:cursor-progress disabled:opacity-55",
           // The name's row is as tall as the menu button, so a note never runs under it.

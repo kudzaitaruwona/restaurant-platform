@@ -185,7 +185,7 @@ export function SettingsForm({
     >
       <fieldset className="flex flex-col gap-6">
         <Fragment key={version}>
-          <Group title="Restaurant" description="Your name and phone, as guests see them.">
+          <Group title="Restaurant">
             <Field label="Restaurant name" {...refusal("name")}>
               <Input
                 name="name"
@@ -234,7 +234,7 @@ export function SettingsForm({
             </Field>
           </Group>
 
-          <Group title="Prices and time" description="For the menu, bookings and every screen.">
+          <Group title="Prices and time">
             <Field label="Currency display" {...refusal("currencyMode")}>
               <Select
                 name="currencyMode"
@@ -254,15 +254,11 @@ export function SettingsForm({
             >
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="font-medium">Exchange rate</span>
-                <span className="text-caption text-ink-2">Set and changed on the Menu page</span>
+                <span className="text-caption text-ink-2">On the Menu page</span>
               </span>
               <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-2" strokeWidth={1.75} />
             </Link>
-            <Field
-              label="Timezone"
-              hint="Every time on the site is shown in this zone."
-              {...refusal("timezone")}
-            >
+            <Field label="Timezone" {...refusal("timezone")}>
               <Select name="timezone" defaultValue={baseline.timezone} {...refused("timezone")}>
                 {zoneOptions}
               </Select>
@@ -325,14 +321,14 @@ function Group({
   children,
 }: {
   title: string;
-  description: string;
+  description?: string;
   children: ReactNode;
 }) {
   return (
     <section className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-8">
       <div className="flex flex-col gap-1 md:pt-5">
         <h2 className="text-lead font-semibold text-ink">{title}</h2>
-        <p className="text-caption text-ink-2">{description}</p>
+        {description && <p className="text-caption text-ink-2">{description}</p>}
       </div>
       <Card className="flex flex-col gap-5 p-4 sm:p-5">{children}</Card>
     </section>

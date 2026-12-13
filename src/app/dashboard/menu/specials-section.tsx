@@ -1,4 +1,4 @@
-import { Check, Clock, Pause, Sparkles } from "lucide-react";
+import { Check, Clock, Pause } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -53,10 +53,7 @@ export function SpecialsSection({
 }) {
   return (
     <Card as="section" className="flex flex-col">
-      <div className="flex items-center gap-2 px-4 pt-4 sm:px-5 sm:pt-5">
-        <Sparkles aria-hidden className="size-5 text-ink-2" />
-        <h2 className="text-lead font-semibold">Specials</h2>
-      </div>
+      <h2 className="px-4 pt-4 text-lead font-semibold sm:px-5 sm:pt-5">Specials</h2>
       {specials.length === 0 ? (
         <p className="px-4 pt-2 pb-1 text-ink-2 sm:px-5">No specials yet.</p>
       ) : (

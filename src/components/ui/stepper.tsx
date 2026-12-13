@@ -37,6 +37,7 @@ export function Stepper({
   min,
   max,
   step,
+  placeholder = "0",
   ...input
 }: {
   className?: string;
@@ -63,7 +64,7 @@ export function Stepper({
   return (
     <span
       className={cn(
-        "inline-flex h-12 items-center rounded-control border border-line bg-surface",
+        "inline-flex h-12 items-center rounded-control border border-input bg-surface",
         className,
       )}
     >
@@ -77,7 +78,8 @@ export function Stepper({
         min={min}
         max={max}
         step={step}
-        className="h-full w-12 min-w-0 appearance-none border-0 bg-transparent text-center text-lead font-semibold tabular-nums text-ink outline-none [-moz-appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        placeholder={placeholder}
+        className="h-full w-12 min-w-0 appearance-none border-0 bg-transparent text-center text-lead font-semibold tabular-nums text-ink outline-none placeholder:text-ink-2 [-moz-appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         {...input}
       />
       <button type="button" aria-label={increaseLabel} className={button} onClick={() => nudge(1)} disabled={input.disabled}>

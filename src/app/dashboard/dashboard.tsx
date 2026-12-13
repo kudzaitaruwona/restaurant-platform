@@ -1,12 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import {
-  CalendarDays,
-  ChefHat,
-  ChevronRight,
-  LayoutGrid,
-  type LucideIcon,
-  PencilLine,
-} from "lucide-react";
+import { CalendarDays, ChefHat, LayoutGrid, PencilLine } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -16,6 +9,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { restaurants, staff } from "@/db/schema";
 import { getBookingMetrics } from "@/lib/booking-metrics";
 import { getCurrentRate } from "@/lib/exchange-rate";
+import { rateAge } from "@/lib/pricing";
 import { getTenantContext, withTenant } from "@/lib/tenant";
 import { cn } from "@/lib/utils";
 import { BookingMetricsPanel } from "./booking-metrics";
@@ -24,10 +18,10 @@ import { ActionForm } from "./action-form";
 import { initialsOf } from "./shell/nav";
 
 /** The three service screens, the ones a shift opens first. */
-const service: { href: string; label: string; detail: string; icon: LucideIcon }[] = [
-  { href: "/dashboard/kitchen", label: "Kitchen", detail: "Tickets as they come in", icon: ChefHat },
-  { href: "/dashboard/floor", label: "Floor", detail: "Open tables and waiter calls", icon: LayoutGrid },
-  { href: "/dashboard/bookings", label: "Bookings", detail: "Today's bookings and walk-ins", icon: CalendarDays },
+const service = [
+  { href: "/dashboard/kitchen", label: "Kitchen", Icon: ChefHat },
+  { href: "/dashboard/floor", label: "Floor", Icon: LayoutGrid },
+  { href: "/dashboard/bookings", label: "Bookings", Icon: CalendarDays },
 ];
 
 /**
@@ -70,57 +64,55 @@ export async function Dashboard() {
   // A USD-only restaurant with no rate needs one only for a dish priced in ZiG alone,
   // which the menu page says, so the card here would only nag.
   const showRate = owner && (Boolean(rate) || restaurant.currencyMode !== "usd_only");
-  const me = tenant.platformAdminId
-    ? "platform admin"
-    : team.find((member) => member.id === tenant.staffId)?.displayName;
+  // Unset or more than 7 days old (spec 02): a warning on its own, not a card to read.
+  const rateWarns = showRate && (!rate || rateAge(rate.setAt, new Date()).stale);
+  const rateBlock = showRate && (
+    <>
+      <ExchangeRateStatus
+        rate={rate?.usdToZig ?? null}
+        setAt={rate?.setAt ?? null}
+        currencyMode={restaurant.currencyMode}
+      />
+      <Link
+        href="/dashboard/menu"
+        className={cn(buttonVariants({ variant: "secondary", size: "compact" }), "self-start")}
+      >
+        {rate ? "Change the exchange rate" : "Set the exchange rate"}
+      </Link>
+    </>
+  );
 
   return (
     <div className="flex w-full max-w-5xl flex-col gap-8">
-      <PageHeader title={restaurant.name} subtitle={`Signed in as ${me}`} />
+      <PageHeader title={restaurant.name} />
 
       <nav aria-label="Service">
         <ul className="grid gap-3 sm:grid-cols-3">
-          {service.map(({ href, label, detail, icon: Icon }) => (
+          {service.map(({ href, label, Icon }) => (
             <li key={href}>
               <Link
                 href={href}
-                className="group flex min-h-20 items-center gap-4 rounded-card border border-line bg-surface p-4 text-ink no-underline outline-none transition-colors duration-150 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                className="flex min-h-20 items-center justify-center gap-3 rounded-card border border-line bg-surface p-4 text-lead font-semibold text-ink no-underline outline-none transition-colors duration-150 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               >
-                <span className="grid size-12 shrink-0 place-items-center rounded-control bg-surface-2 group-hover:bg-surface">
-                  <Icon aria-hidden className="size-6" strokeWidth={1.75} />
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-lead font-semibold">{label}</span>
-                  <span className="text-caption text-ink-2">{detail}</span>
-                </span>
-                <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-2" strokeWidth={1.75} />
+                <Icon aria-hidden className="size-6 shrink-0" strokeWidth={1.75} />
+                {label}
               </Link>
             </li>
           ))}
         </ul>
       </nav>
 
-      {owner && (showRate || metrics) && (
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          {showRate && (
+      {rateWarns && <div className="flex max-w-xl flex-col gap-3">{rateBlock}</div>}
+
+      {((showRate && !rateWarns) || metrics) && (
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          {showRate && !rateWarns && (
             <Section title="Exchange rate">
-              <Card className="flex flex-col gap-4 p-5">
-                <ExchangeRateStatus
-                  rate={rate?.usdToZig ?? null}
-                  setAt={rate?.setAt ?? null}
-                  currencyMode={restaurant.currencyMode}
-                />
-                <Link
-                  href="/dashboard/menu"
-                  className={cn(buttonVariants({ variant: "secondary", size: "compact" }), "self-start")}
-                >
-                  {rate ? "Change the exchange rate" : "Set the exchange rate"}
-                </Link>
-              </Card>
+              <Card className="flex flex-col gap-4 p-5">{rateBlock}</Card>
             </Section>
           )}
           {metrics && (
-            <Section title="Booking results" detail="Every booking so far">
+            <Section title="Booking results" detail="All time">
               <BookingMetricsPanel metrics={metrics} />
             </Section>
           )}
@@ -160,7 +152,7 @@ export async function Dashboard() {
                       )}
                     </span>
                     <span className="text-caption text-ink-2">
-                      {member.role === "owner" ? "Owner" : "Staff"}
+                      {member.role === "owner" ? "Admin" : "Staff"}
                     </span>
                   </span>
                 </div>
@@ -218,7 +210,7 @@ function Section({
 }) {
   return (
     <section className="flex min-w-0 flex-col gap-3">
-      <div className="flex min-h-10 items-end justify-between gap-3">
+      <div className="flex min-h-10 items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-x-3">
           <h2 className="text-title font-semibold text-ink">{title}</h2>
           {detail && <p className="text-caption text-ink-2 tabular-nums">{detail}</p>}

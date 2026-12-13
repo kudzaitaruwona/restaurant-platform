@@ -149,7 +149,7 @@ export function ConfirmDialog({
             placeholder={reason.placeholder}
             aria-invalid={problem ? true : undefined}
             aria-describedby={`${id}reasonhint`}
-            className="min-h-24 w-full resize-y rounded-control border border-line bg-surface px-3 py-2.5 text-body text-ink outline-none placeholder:text-ink-2 focus:border-ring focus:ring-2 focus:ring-ring/30 aria-invalid:border-danger"
+            className="min-h-24 w-full resize-y rounded-control border border-input bg-surface px-3 py-2.5 text-body text-ink outline-none placeholder:text-ink-2 focus:border-ring focus:ring-2 focus:ring-ring/30 aria-invalid:border-danger"
           />
           <p id={`${id}reasonhint`} className={cn("text-caption", problem ? "text-danger" : "text-ink-2")}>
             {problem ?? reason.hint}

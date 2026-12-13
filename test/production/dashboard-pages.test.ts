@@ -19,21 +19,34 @@ import {
  * runs fine there and fails only in the built app, where the client module is
  * a reference to code in the browser's bundle and has no such function to call.
  * Needs `npm run build` first, like the rest of `test:production`.
+ *
+ * Rendered as an owner and again as staff, because a page that both can open
+ * draws different branches for each (#156: the staff menu crashed, the owner's
+ * did not).
  */
 
 const owner = openOwnerDatabase();
 let server: ChildProcess;
 let origin: string;
 let serverOutput = "";
-let cookie: string;
+let ownerCookie: string;
+let staffCookie: string;
 let tableId: string;
 
 /**
  * Each page's address, and a sign that it drew itself. A new page has to be
- * added here: the last test fails on one that isn't.
+ * added here: the first test fails on one that isn't.
  */
-const pages: Record<string, { url: () => string; shows: string }> = {
-  "/dashboard": { url: () => "/dashboard", shows: "Every booking so far" },
+const pages: Record<
+  string,
+  { url: () => string; shows: string; staffShows?: string; ownerOnly?: true }
+> = {
+  "/dashboard": {
+    url: () => "/dashboard",
+    shows: "All time",
+    // Booking results are the owner's (S-26).
+    staffShows: 'aria-label="Team"',
+  },
   "/dashboard/[...unknown]": {
     url: () => "/dashboard/no-such-page",
     // Streamed, so the status is already 200: the page says it is not found.
@@ -41,15 +54,15 @@ const pages: Record<string, { url: () => string; shows: string }> = {
   },
   "/dashboard/bookings": { url: () => "/dashboard/bookings", shows: "No bookings on this day." },
   "/dashboard/bookings/new": { url: () => "/dashboard/bookings/new", shows: "Add booking" },
-  "/dashboard/bookings/settings": { url: () => "/dashboard/bookings/settings", shows: "Copy link" },
+  "/dashboard/bookings/settings": { url: () => "/dashboard/bookings/settings", shows: "Copy link", ownerOnly: true },
   "/dashboard/floor": { url: () => "/dashboard/floor", shows: ">T1<" },
   "/dashboard/floor/[tableId]": { url: () => `/dashboard/floor/${tableId}`, shows: ">Refresh<" },
   "/dashboard/kitchen": { url: () => "/dashboard/kitchen", shows: "No orders waiting" },
   "/dashboard/menu": { url: () => "/dashboard/menu", shows: "Starters" },
-  "/dashboard/settings": { url: () => "/dashboard/settings", shows: "Restaurant name" },
-  "/dashboard/staff": { url: () => "/dashboard/staff", shows: "Add someone" },
-  "/dashboard/tables": { url: () => "/dashboard/tables", shows: "Add a table" },
-  "/dashboard/tables/print": { url: () => "/dashboard/tables/print", shows: "Print on A4" },
+  "/dashboard/settings": { url: () => "/dashboard/settings", shows: "Restaurant name", ownerOnly: true },
+  "/dashboard/staff": { url: () => "/dashboard/staff", shows: "Add someone", ownerOnly: true },
+  "/dashboard/tables": { url: () => "/dashboard/tables", shows: "Add a table", ownerOnly: true },
+  "/dashboard/tables/print": { url: () => "/dashboard/tables/print", shows: "Print on A4", ownerOnly: true },
 };
 
 /** The routes that exist, as the app directory has them. */
@@ -128,13 +141,14 @@ beforeAll(async () => {
     name: "Mopane worms",
     priceUsd: "6",
   });
-  const email = `${restaurant.restaurantId}@dashboard-pages.example.test`;
-  await owner.db.insert(staff).values({
-    restaurantId: restaurant.restaurantId,
-    email,
-    displayName: "Owner",
-    role: "owner",
-  });
+  ownerCookie = await signIn(restaurant.restaurantId, "owner");
+  staffCookie = await signIn(restaurant.restaurantId, "staff");
+});
+
+/** Adds someone with this role to the restaurant and signs them in by emailed link. */
+async function signIn(restaurantId: string, role: "owner" | "staff") {
+  const email = `${role}-${restaurantId}@dashboard-pages.example.test`;
+  await owner.db.insert(staff).values({ restaurantId, email, displayName: role, role });
   // Rate limited per address and kept in the database.
   await owner.db.delete(staffAuthRateLimit);
   await fetch(`${origin}/api/auth/staff/sign-in/magic-link`, {
@@ -147,17 +161,38 @@ beforeAll(async () => {
     return sent;
   });
   const signedIn = await fetch(link, { redirect: "manual" });
-  cookie = signedIn.headers
+  const cookie = signedIn.headers
     .getSetCookie()
     .map((part) => part.split(";")[0])
     .join("; ");
   expect(cookie).not.toBe("");
-});
+  return cookie;
+}
 
 afterAll(async () => {
   server?.kill();
   await owner.pool.end();
 });
+
+/** Asks for a page and fails on anything that shows it didn't draw cleanly. */
+async function render(page: { url: () => string; shows: string }, cookie: string) {
+  const before = serverOutput.length;
+  const response = await fetch(`${origin}${page.url()}`, { headers: { cookie } });
+  const html = await response.text();
+
+  expect(response.status).toBe(200);
+  expect(html).toContain(page.shows);
+  // A boundary that caught a render error leaves its marker in the streamed HTML (the
+  // page's own error screen is drawn in the browser, so its words are not there).
+  expect(html).not.toContain("<!--$!-->");
+  expect(html).not.toContain("data-dgst");
+  // Every boundary the stream opened, it finished before the response ended.
+  expect(unfinishedBoundaries(html)).toEqual([]);
+  // And the server logs what it threw: "⨯ Error: Attempted to call ... from the server".
+  const logged = serverOutput.slice(before);
+  expect(logged).not.toMatch(/⨯|Attempted to call|Error:/);
+  return html;
+}
 
 describe("every dashboard page, as an owner, on the production build", () => {
   it("has an entry here for every page.tsx under src/app/dashboard", () => {
@@ -165,20 +200,22 @@ describe("every dashboard page, as an owner, on the production build", () => {
   });
 
   it.each(Object.entries(pages))("renders %s through its server and client boundaries", async (_route, page) => {
-    const before = serverOutput.length;
-    const response = await fetch(`${origin}${page.url()}`, { headers: { cookie } });
-    const html = await response.text();
+    await render(page, ownerCookie);
+  });
+});
 
-    expect(response.status).toBe(200);
-    expect(html).toContain(page.shows);
-    // A boundary that caught a render error leaves its marker in the streamed HTML (the
-    // page's own error screen is drawn in the browser, so its words are not there).
-    expect(html).not.toContain("<!--$!-->");
-    expect(html).not.toContain("data-dgst");
-    // Every boundary the stream opened, it finished before the response ended.
-    expect(unfinishedBoundaries(html)).toEqual([]);
-    // And the server logs what it threw: "⨯ Error: Attempted to call ... from the server".
-    const logged = serverOutput.slice(before);
-    expect(logged).not.toMatch(/⨯|Attempted to call|Error:/);
+describe("the dashboard pages staff can open, as staff, on the production build", () => {
+  const open = Object.entries(pages).filter(([, page]) => !page.ownerOnly);
+
+  it.each(open)("renders %s through its server and client boundaries", async (_route, page) => {
+    await render({ ...page, shows: page.staffShows ?? page.shows }, staffCookie);
+  });
+
+  it("lists the menu read-only, with the sold-out toggle (S-26)", async () => {
+    const html = await render(pages["/dashboard/menu"], staffCookie);
+
+    expect(html).toContain("Mopane worms");
+    expect(html).toContain("Mark sold out");
+    expect(html).not.toContain("Add a category");
   });
 });

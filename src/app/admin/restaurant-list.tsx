@@ -57,7 +57,7 @@ export function RestaurantList({ items }: { items: RestaurantListItem[] }) {
             type="search"
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
-            placeholder="Search by name, address or owner"
+            placeholder="Search by name, address or restaurant admin"
             autoComplete="off"
             spellCheck={false}
           />
@@ -109,7 +109,7 @@ export function RestaurantList({ items }: { items: RestaurantListItem[] }) {
                 onClick={() => toggle(item.id)}
                 className="flex min-h-11 w-full items-center justify-between gap-2 border-t border-line px-4 text-caption font-medium text-ink-2 outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring md:px-5"
               >
-                {isOpen ? "Hide details" : "Show owner, bookings and setup"}
+                {isOpen ? "Hide details" : "Show restaurant admin, bookings and setup"}
                 <ChevronDown
                   aria-hidden
                   strokeWidth={1.75}

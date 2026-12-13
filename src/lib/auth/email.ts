@@ -107,7 +107,7 @@ export function staffInviteEmail({
   role: "owner" | "staff";
   appUrl: string;
 }): Email {
-  const joining = role === "owner" ? " as an owner" : "";
+  const joining = role === "owner" ? " as an admin" : "";
   return {
     to,
     subject: oneLine(`${addedBy} added you to ${restaurantName}`),
@@ -133,7 +133,7 @@ export function ownerInviteEmail({
     to,
     subject: oneLine(`${restaurantName} is ready for you`),
     text:
-      `Hi ${firstNameOf(name)},\n\n${restaurantName} is set up for you on ${APP_NAME}. You are its owner.\n\n` +
+      `Hi ${firstNameOf(name)},\n\n${restaurantName} is set up for you on ${APP_NAME}. You are its admin.\n\n` +
       howToSignIn(to, appUrl),
   };
 }
