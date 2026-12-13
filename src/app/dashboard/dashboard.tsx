@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { PencilLine } from "lucide-react";
+import { CalendarDays, ChefHat, LayoutGrid, PencilLine } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -19,9 +19,9 @@ import { initialsOf } from "./shell/nav";
 
 /** The three service screens, the ones a shift opens first. */
 const service = [
-  { href: "/dashboard/kitchen", label: "Kitchen" },
-  { href: "/dashboard/floor", label: "Floor" },
-  { href: "/dashboard/bookings", label: "Bookings" },
+  { href: "/dashboard/kitchen", label: "Kitchen", Icon: ChefHat },
+  { href: "/dashboard/floor", label: "Floor", Icon: LayoutGrid },
+  { href: "/dashboard/bookings", label: "Bookings", Icon: CalendarDays },
 ];
 
 /**
@@ -88,12 +88,13 @@ export async function Dashboard() {
 
       <nav aria-label="Service">
         <ul className="grid gap-3 sm:grid-cols-3">
-          {service.map(({ href, label }) => (
+          {service.map(({ href, label, Icon }) => (
             <li key={href}>
               <Link
                 href={href}
-                className="flex min-h-20 items-center justify-center rounded-card border border-line bg-surface p-4 text-lead font-semibold text-ink no-underline outline-none transition-colors duration-150 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                className="flex min-h-20 items-center justify-center gap-3 rounded-card border border-line bg-surface p-4 text-lead font-semibold text-ink no-underline outline-none transition-colors duration-150 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               >
+                <Icon aria-hidden className="size-6 shrink-0" strokeWidth={1.75} />
                 {label}
               </Link>
             </li>
