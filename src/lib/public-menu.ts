@@ -48,7 +48,7 @@ h1{margin:0;font-size:24px;font-weight:600;line-height:1.25;letter-spacing:-.01e
 .head p{margin:4px 0 0;font-size:15px;color:var(--ink-2)}
 .head .table{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
 .wifi{display:flex;align-items:flex-start;gap:6px}
-.wifi .icon{width:16px;height:16px}
+.wifi .icon{width:16px;height:16px;margin-top:3px}
 .head .book-again{margin-top:8px}
 .book-again a{color:var(--ink);font-weight:600;text-underline-offset:3px}
 nav{position:sticky;top:0;z-index:2;display:flex;align-items:flex-start;gap:8px;padding:8px 16px;overflow-x:auto;background:var(--bg);border-bottom:1px solid var(--line);scrollbar-width:none}
@@ -180,7 +180,7 @@ body:has(.order:not([hidden])){overflow:hidden}
 .rm{--i:var(--i-trash);display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 4px 0 8px;border:0;background:none;color:var(--ink-2);font-size:15px;cursor:pointer}
 .fl{display:flex;flex-direction:column;gap:4px;margin-top:12px;font-size:13px;color:var(--ink-2)}
 .fh{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px}
-.note{display:block;resize:none;field-sizing:content;min-height:72px}
+.note{display:block;resize:none;field-sizing:content}
 .fname{padding-top:16px;border-top:1px solid var(--line);font-size:15px;font-weight:600;color:var(--ink)}
 .cl+.fname,#cart:empty+.fname{margin-top:8px}
 .order .sheet-foot{display:block}

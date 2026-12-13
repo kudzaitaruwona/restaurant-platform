@@ -121,7 +121,7 @@ export function TimeGrid({
   }
   return byPeriod(times).map(([period, slots]) => (
     <div key={period} className="flex flex-col gap-2">
-      <h2 className="text-caption font-semibold text-ink-2">{period}</h2>
+      <h3 className="text-caption font-semibold text-ink-2">{period}</h3>
       <ul className="m-0 grid list-none grid-cols-4 gap-2 p-0 lg:grid-cols-6">
         {slots.map(({ time }) => (
           <li key={time}>

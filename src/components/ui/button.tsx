@@ -2,13 +2,19 @@ import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
+/** Grows a 40px button's tap target to 44px: 2px past it, plus its 1px border. */
+const compactHitArea = "relative after:absolute after:-inset-[3px]";
+
 /**
  * Buttons (S-41). Primary is solid black (white in dark); green is never a
  * button colour. Use `buttonVariants()` to style a Link as a button.
  *
  * Sizes: default 44px (guest and general), staff 48px (staff screens), compact
- * 40px (inside a row or band, where the row's padding keeps the hit area 48px).
+ * drawn 40px (inside a row or band) with an invisible edge that makes its hit
+ * area 44px.
  */
+const compact = `h-10 px-3.5 ${compactHitArea}`;
+
 const baseButtonVariants = cva(
   "group/button inline-flex shrink-0 items-center justify-center gap-2 rounded-control border border-transparent text-body font-semibold whitespace-nowrap no-underline transition-[background-color,border-color,color,transform] duration-150 ease-out outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 aria-invalid:border-danger [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-5",
   {
@@ -37,9 +43,9 @@ const baseButtonVariants = cva(
       size: {
         default: "h-11 px-4",
         staff: "h-12 px-[18px]",
-        compact: "h-10 px-3.5",
+        compact,
         /** Before S-41; the same as compact. */
-        sm: "h-10 px-3.5",
+        sm: compact,
       },
     },
     defaultVariants: {
@@ -71,4 +77,4 @@ function Button({ className, variant, size, ...props }: ButtonProps) {
   )
 }
 
-export { Button, buttonVariants, type ButtonProps }
+export { Button, buttonVariants, compactHitArea, type ButtonProps }

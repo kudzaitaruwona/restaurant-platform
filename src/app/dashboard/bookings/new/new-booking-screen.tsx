@@ -38,12 +38,9 @@ export async function NewBookingScreen({
     <div className="flex max-w-2xl flex-col gap-5">
       <Link href={back} className={cn(buttonVariants({ variant: "ghost", size: "compact" }), "-ml-3 self-start text-ink-2")}>
         <ChevronLeft aria-hidden />
-        Back to the day
+        Bookings
       </Link>
-      <PageHeader
-        title="Add booking"
-        subtitle="Staff can book inside the lead time, for a party over the online limit, on a table of their choice, and without a phone number."
-      />
+      <PageHeader title="Add booking" />
 
       <form
         method="get"
@@ -125,7 +122,7 @@ export async function NewBookingScreen({
               Party of {form.party}, {dateLabel(form.date)}
             </h2>
             {form.times.length === 0 ? (
-              <Notice>The restaurant has no service period on that day, or every time on it has passed.</Notice>
+              <Notice>No times on this day. Choose another date.</Notice>
             ) : (
               <>
                 <div className="grid items-start gap-4 sm:grid-cols-2">
@@ -138,10 +135,7 @@ export async function NewBookingScreen({
                       ))}
                     </Select>
                   </Field>
-                  <Field
-                    label="Table"
-                    hint="Automatic gives the best fit, as online. Walk-in tables can be picked by hand."
-                  >
+                  <Field label="Table">
                     <Select name="tableId" defaultValue="">
                       <option value="">Automatic</option>
                       {form.tables.map((table) => (

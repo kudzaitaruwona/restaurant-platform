@@ -9,8 +9,7 @@ export default function Home() {
         <div className="flex flex-col gap-3">
           <h1 className="text-display font-semibold tracking-[-0.02em] text-ink">{APP_NAME}</h1>
           <p className="max-w-[46ch] text-lead text-ink-2">
-            Menus, table bookings and QR ordering for sit-down restaurants. Guests see your menu
-            and book on their phone, and your team runs the service in one place.
+            Menus, table bookings and QR ordering for sit-down restaurants.
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -18,6 +17,9 @@ export default function Home() {
             <StartLink />
           </Suspense>
         </div>
+        <p className="text-body text-ink-2">
+          Looking to book? Use the restaurant&apos;s own booking link.
+        </p>
       </div>
     </main>
   );

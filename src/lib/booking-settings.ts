@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { bookingSettings, diningTables, restaurants, servicePeriods } from "@/db/schema";
 import { revalidateMenu } from "@/lib/menu-cache";
-import { type TenantContext, withTenant } from "@/lib/tenant";
+import { type TenantContext, type TenantTransaction, withTenant } from "@/lib/tenant";
 import { recordAdminAction } from "@/lib/tenant/audit";
 
 /**
@@ -165,6 +165,19 @@ const gateItems = new Set<string>(Object.keys(gateMessages));
 const dbErrorOf = (error: unknown) =>
   (error as { cause?: { code?: string; constraint?: string; detail?: string } } | null)?.cause;
 
+/** setBookingEnabled's write, inside a transaction the caller holds. The gate still applies. */
+export async function writeBookingEnabled(tx: TenantTransaction, ctx: Writer, enabled: boolean) {
+  await tx
+    .update(bookingSettings)
+    .set({ enabled })
+    .where(eq(bookingSettings.restaurantId, ctx.restaurantId));
+  await recordAdminAction(tx, ctx, {
+    action: enabled ? "booking.enable" : "booking.disable",
+    entityType: "booking_settings",
+    entityId: ctx.restaurantId,
+  });
+}
+
 /**
  * Turns online booking on or off. The gate is Postgres's, not a check here:
  * a trigger refuses to enable while a service period, a bookable table or the
@@ -177,17 +190,7 @@ export async function setBookingEnabled(
   enabled: boolean,
 ): Promise<{ outcome: "saved" } | { outcome: "blocked"; missing: GateItem[] }> {
   try {
-    await withTenant(ctx, async (tx) => {
-      await tx
-        .update(bookingSettings)
-        .set({ enabled })
-        .where(eq(bookingSettings.restaurantId, ctx.restaurantId));
-      await recordAdminAction(tx, ctx, {
-        action: enabled ? "booking.enable" : "booking.disable",
-        entityType: "booking_settings",
-        entityId: ctx.restaurantId,
-      });
-    });
+    await withTenant(ctx, (tx) => writeBookingEnabled(tx, ctx, enabled));
   } catch (error) {
     const cause = dbErrorOf(error);
     if (cause?.constraint === "booking_settings_enable_gate") {
@@ -374,23 +377,26 @@ export function listServicePeriods(ctx: Tenant) {
   });
 }
 
+/** addServicePeriod inside a transaction the caller holds; a refused period throws. */
+export async function insertServicePeriod(tx: TenantTransaction, ctx: Writer, period: NewPeriod) {
+  const [added] = await tx
+    .insert(servicePeriods)
+    .values({ ...period, restaurantId: ctx.restaurantId })
+    .returning({ id: servicePeriods.id });
+  await recordAdminAction(tx, ctx, {
+    action: "service_period.create",
+    entityType: "service_period",
+    entityId: added.id,
+  });
+}
+
 export async function addServicePeriod(
   ctx: Writer,
   period: NewPeriod,
 ): Promise<"saved" | "overlaps" | "invalid_times"> {
   try {
-    return await withTenant(ctx, async (tx) => {
-      const [added] = await tx
-        .insert(servicePeriods)
-        .values({ ...period, restaurantId: ctx.restaurantId })
-        .returning({ id: servicePeriods.id });
-      await recordAdminAction(tx, ctx, {
-        action: "service_period.create",
-        entityType: "service_period",
-        entityId: added.id,
-      });
-      return "saved" as const;
-    });
+    await withTenant(ctx, (tx) => insertServicePeriod(tx, ctx, period));
+    return "saved";
   } catch (error) {
     return refusalOf(error) as "overlaps" | "invalid_times";
   }

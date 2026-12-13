@@ -1666,6 +1666,17 @@ const adminRoutes: AdminRoute[] = [
       ),
   },
   {
+    name: "POST /api/admin/restaurants/[restaurantId]/sample-data",
+    call: async (restaurantId) =>
+      (await import("@/app/api/admin/restaurants/[restaurantId]/sample-data/route")).POST(
+        request(`/api/admin/restaurants/${restaurantId}/sample-data`, {
+          method: "POST",
+          body: form({ contactPhone: "0771234567" }),
+        }),
+        { params: Promise.resolve({ restaurantId }) },
+      ),
+  },
+  {
     name: "POST /api/admin/restaurants/[restaurantId]/enter",
     call: async (restaurantId) =>
       (await import("@/app/api/admin/restaurants/[restaurantId]/enter/route")).POST(

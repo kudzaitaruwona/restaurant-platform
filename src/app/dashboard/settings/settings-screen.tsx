@@ -20,10 +20,7 @@ export async function SettingsScreen() {
 
   return (
     <div className="flex w-full max-w-4xl flex-col gap-6">
-      <PageHeader
-        title="Restaurant settings"
-        subtitle="What guests see about you, and how prices and times are shown."
-      />
+      <PageHeader title="Restaurant settings" />
       <SettingsForm
         saved={{
           name: settings.name,

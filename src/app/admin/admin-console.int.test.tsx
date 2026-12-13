@@ -170,18 +170,25 @@ describe("the admin screen", () => {
     }
   });
 
-  it("says how each checklist item is decided, in plain words under it", async () => {
-    const html = await render();
-    for (const rule of [
-      "Done when at least one menu item is live.",
-      "Done when a live item has a photo.",
-      "Done once any rate is saved. It is set on the Menu page.",
-      "Done when a table is live.",
-      "Tick once the codes are printed and on the tables.",
-      "Done when there is a service period.",
-      "Done when online booking is on. It needs a bookable table, a service period and a contact phone.",
+  it("says what to do about each checklist item that isn't done, and nothing under a done one", async () => {
+    const card = cardIn(await render(), devRestaurants[0].id);
+    const rows = card.match(/<li[^>]*>[^]*?<\/li>/g) ?? [];
+    for (const [label, hint] of [
+      ["Menu entered", "Add a menu item."],
+      ["Photos", "Add a photo to a menu item."],
+      ["Exchange rate set", "Save an exchange rate on the Menu page."],
+      ["Tables added", "Add a table."],
+      ["QR codes printed", "Tick once the codes are printed and on the tables."],
+      ["Booking hours set", "Add a service period."],
+      [
+        "Booking enabled",
+        "Turn on online booking. It needs a bookable table, a service period and a contact phone.",
+      ],
     ]) {
-      expect(html).toContain(rule);
+      const row = rows.find((item) => item.includes(`>${label}<`))!;
+      expect(row).toBeDefined();
+      if (row.includes(", not done")) expect(row).toContain(hint);
+      else expect(row).not.toContain(hint);
     }
   });
 
@@ -287,7 +294,7 @@ describe("the admin screen", () => {
       expect(card).toContain("Not invited yet");
       expect(card).toContain(">Send invite<");
       expect(card).not.toContain("Send invite again");
-      expect(card).toContain("They haven&#x27;t been invited yet");
+      expect(card).toContain("Or send this on WhatsApp:");
       expect(card).not.toContain("They get an invite by email");
     });
 

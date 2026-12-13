@@ -268,13 +268,7 @@ export function ImportBody({
         onSubmit={onCheck}
         className={cn("flex-col gap-4", step === "choose" ? "flex" : "hidden")}
       >
-        <div className="flex flex-col gap-2 text-ink-2">
-          {intro}
-          <p>
-            The first row names the columns. Up to {maxRows} rows and 1 MB. Nothing is saved
-            until you check the rows and choose Import.
-          </p>
-        </div>
+        <div className="text-ink-2">{intro}</div>
         <a
           href={`/api/csv-templates/${kind}`}
           download
@@ -283,7 +277,10 @@ export function ImportBody({
           <Download aria-hidden />
           Download the template
         </a>
-        <Field label="CSV file">
+        <Field
+          label="CSV file"
+          hint={`The first row names the columns. Up to ${maxRows} rows and 1 MB. Nothing is saved until you choose Import.`}
+        >
           <input
             type="file"
             name="file"

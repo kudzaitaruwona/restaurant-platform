@@ -9,7 +9,7 @@ import { postForm } from "@/lib/form-response";
 import { CategoryCard } from "./category-card";
 import { categoryAnchor } from "./category-anchor";
 
-type Entry = { id: string; name: string; head: ReactNode; foot?: ReactNode; content: ReactNode };
+type Entry = { id: string; name: string; head: ReactNode; editor?: ReactNode; content: ReactNode };
 
 /**
  * The categories in order, reorderable by dragging a handle or with the arrow
@@ -81,7 +81,7 @@ export function SortableCategories({ entries }: { entries: Entry[] }) {
               id={categoryAnchor(id)}
               dragging={dragging === id}
               head={entry.head}
-              foot={entry.foot}
+              editor={entry.editor}
               controls={
                 <div className="flex shrink-0 items-center">
                   <span

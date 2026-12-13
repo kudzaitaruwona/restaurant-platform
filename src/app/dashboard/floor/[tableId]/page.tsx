@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { TableDetailScreen } from "../table-detail-screen";
+import { PageSkeleton } from "../../page-skeleton";
 
 export const metadata: Metadata = { title: "Table" };
 
@@ -10,8 +11,8 @@ async function Detail({ params }: { params: Promise<{ tableId: string }> }) {
 
 export default function Page({ params }: PageProps<"/dashboard/floor/[tableId]">) {
   return (
-    <main className="flex min-h-full flex-col">
-      <Suspense fallback={<p className="text-ink-2">Loading…</p>}>
+    <main className="flex flex-1 flex-col">
+      <Suspense fallback={<PageSkeleton shape="list" />}>
         <Detail params={params} />
       </Suspense>
     </main>

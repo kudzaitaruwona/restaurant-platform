@@ -35,7 +35,7 @@ export const guestTokens = {
     accent: "#1f7a50",
     "accent-soft": "#e3f2ea",
     "on-accent": "#ffffff",
-    attention: "#b86e00",
+    attention: "#a36100",
     "attention-soft": "#fbefd9",
     "attention-ink": "#7a4900",
     "on-attention": "#ffffff",

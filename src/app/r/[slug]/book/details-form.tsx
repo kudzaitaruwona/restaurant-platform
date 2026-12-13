@@ -1,7 +1,7 @@
 "use client";
 
 import { type FormEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { Calendar, MessageCircle, Phone } from "lucide-react";
+import { MessageCircle, Phone } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { inputClassName } from "@/components/ui/input";
@@ -215,25 +215,19 @@ export function DetailsForm({
       className="scroll-mt-4 rounded-card border border-line bg-surface px-4 py-5 group-has-[[data-loaded]:not(:checked)]/steps:hidden"
     >
       <fieldset disabled={pending} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
-        <legend className="mb-4 flex w-full items-center gap-3 border-b border-line p-0 pb-4">
-          <span className="grid size-10 shrink-0 place-items-center rounded-control bg-brand-soft text-ink">
-            <Calendar aria-hidden className="size-5" />
-          </span>
-          <span className="flex flex-col">
-            <span
-              ref={summary}
-              tabIndex={-1}
-              className="scroll-mt-8 text-lead font-semibold text-ink outline-none"
-            >
-              Table for {party} on {dateLabel}
-              {time && (
-                <>
-                  {" "}
-                  at <span className="tabular-nums">{time}</span>
-                </>
-              )}
-            </span>
-            <span className="text-caption text-ink-2">Your details, then confirm.</span>
+        <legend className="mb-4 w-full border-b border-line p-0 pb-4">
+          <span
+            ref={summary}
+            tabIndex={-1}
+            className="scroll-mt-8 text-lead font-semibold text-ink outline-none"
+          >
+            Table for {party} on {dateLabel}
+            {time && (
+              <>
+                {" "}
+                at <span className="tabular-nums">{time}</span>
+              </>
+            )}
           </span>
         </legend>
         <label className="flex flex-col gap-1.5">
@@ -294,7 +288,7 @@ export function DetailsForm({
           disabled={!hydrated || !time}
           className={cn(buttonVariants({ variant: "primary" }), "h-12 w-full")}
         >
-          {pending ? "Confirming" : time ? "Confirm booking" : "Choose another time"}
+          {pending ? "Confirming…" : time ? "Confirm booking" : "Choose another time"}
         </button>
         <div ref={turnstileContainer} className="flex justify-center empty:hidden" />
         {refusal && (

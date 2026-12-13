@@ -154,9 +154,18 @@ describe("GET /b/{manage_token}", () => {
     expect(page).not.toContain("<form");
   });
 
-  it("shows the restaurant's number to call", async () => {
+  it("makes the restaurant's number the button to press once it is too late to cancel", async () => {
     const { token } = await bookedIn(110);
-    expect(await (await view(token)).text()).toContain('href="tel:+263771234567"');
+    const page = await (await view(token)).text();
+    expect(page).toMatch(/<a class="btn [^"]*" href="tel:\+263771234567"><svg class="icon"[^]*?Call [+\d ]+<\/a>/);
+    expect(page).not.toContain("Questions? Call");
+  });
+
+  it("keeps the number as a line under the booking while it can still be cancelled", async () => {
+    const { token } = await bookedIn(300);
+    const page = await (await view(token)).text();
+    expect(page).toContain("Confirmed</span>");
+    expect(page).toMatch(/Questions\? Call [^<]+: <a class="num" href="tel:\+263771234567">/);
   });
 
   it.each([

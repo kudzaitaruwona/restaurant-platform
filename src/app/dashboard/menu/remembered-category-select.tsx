@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { inputClassName } from "../field";
+import { Select } from "@/components/ui/input";
 
 /**
  * The category choice of an add form that clears itself after each save
@@ -14,16 +14,17 @@ export function RememberedCategorySelect({
 }: {
   categories: { id: string; name: string }[];
 }) {
-  const select = useRef<HTMLSelectElement>(null);
+  const wrapper = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    const form = select.current?.form;
-    if (!form) return;
+    const select = wrapper.current?.querySelector("select");
+    const form = select?.form;
+    if (!select || !form) return;
     // `reset` fires before the controls go back, so read the choice now and put it back after.
     const keep = () => {
-      const chosen = select.current?.value;
+      const chosen = select.value;
       queueMicrotask(() => {
-        if (select.current && chosen) select.current.value = chosen;
+        if (chosen) select.value = chosen;
       });
     };
     form.addEventListener("reset", keep);
@@ -31,12 +32,14 @@ export function RememberedCategorySelect({
   }, []);
 
   return (
-    <select ref={select} name="categoryId" className={inputClassName}>
-      {categories.map((category) => (
-        <option key={category.id} value={category.id}>
-          {category.name}
-        </option>
-      ))}
-    </select>
+    <span ref={wrapper} className="contents">
+      <Select name="categoryId">
+        {categories.map((category) => (
+          <option key={category.id} value={category.id}>
+            {category.name}
+          </option>
+        ))}
+      </Select>
+    </span>
   );
 }

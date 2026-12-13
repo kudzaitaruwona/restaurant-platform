@@ -43,8 +43,12 @@ export function ItemPriceFields({
         />
       </Field>
       <Field
-        label="Price (ZiG), leave blank to calculate it"
-        hint={note && <span role="status">{note}</span>}
+        label="Price (ZiG)"
+        hint={
+          <>
+            Leave blank to calculate it.{note && <span role="status"> {note}</span>}
+          </>
+        }
       >
         <input
           name="priceZig"

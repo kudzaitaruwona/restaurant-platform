@@ -466,7 +466,7 @@ describe("/dashboard/menu", () => {
     expect(html).toContain(`href="#category-${mains}"`);
     expect(html).toContain(`id="category-${mains}"`);
     expect(html).toContain("Collapse all");
-    expect(html).toContain("Hide items");
+    expect(html).toMatch(/aria-expanded="true"[^>]*><span class="sr-only">Hide <\/span>1 item</);
   });
 
   it("gives staff the finder too, since they use it to mark items sold out", async () => {
@@ -871,7 +871,8 @@ describe("/dashboard/menu editing", () => {
     expect(before).not.toBeNull();
     expect(await photo()).toBe(before);
     const html = await screen(MenuScreen);
-    const editor = html.slice(html.indexOf("<details"), html.indexOf("</details>"));
+    const from = html.lastIndexOf("<details", html.indexOf("Edit Goat stew</span>"));
+    const editor = html.slice(from, html.indexOf("</details>", from));
     expect(editor).toContain('aria-label="Change photo for Goat stew"');
     expect(editor).toContain(`action="/api/menu/items/${itemId}"`);
   });
@@ -1332,7 +1333,7 @@ describe("/dashboard/tables, managing", () => {
     expect(html).toContain(`action="/api/tables/${id}/move"`);
     expect(html).toContain(`action="/api/tables/${id}/archive"`);
     // Wraps between its two words, never inside one (#94).
-    expect(html).toMatch(/<span class="wrap-normal">Bookable online<\/span>/);
+    expect(html).toMatch(/<span class="wrap-normal md:sr-only">Bookable online<\/span>/);
     // The second table's box is not ticked, the first's is.
     const [first, second] = html.split("<li").slice(1);
     expect(first).toContain('checked=""');
@@ -1354,9 +1355,9 @@ describe("/dashboard/tables, managing", () => {
 
     const [first, second] = (await screen(TablesScreen)).split("<li").slice(1);
 
-    // The move buttons are icon buttons named "Move table A up" and so on (S-41).
+    // Move up and Move down are items of the row's More menu, off at the ends.
     const disabled = (direction: string) =>
-      new RegExp(`<button(?=[^>]*disabled="")[^>]*aria-label="Move table [^"]+ ${direction}"`);
+      new RegExp(`<button(?=[^>]*aria-disabled="true")[^>]*form="table-[^"]+-${direction}"`);
     expect(first.match(disabled("up"))).not.toBeNull();
     expect(first.match(disabled("down"))).toBeNull();
     expect(second.match(disabled("down"))).not.toBeNull();

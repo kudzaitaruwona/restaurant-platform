@@ -1,9 +1,10 @@
-import { ArrowDown, ArrowUp, BookOpen, Ban, ChevronUp, ExternalLink, ImageIcon, Info, Package, Pencil, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Ban, ChevronUp, ExternalLink, ImageIcon, Info, Package, Pencil, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CsvImportDialog } from "@/components/csv-import-dialog";
 import { Card } from "@/components/ui/card";
 import { IconButton } from "@/components/ui/icon-button";
+import { Select } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { getMenu, type Menu } from "@/lib/menu";
 import { listSpecials } from "@/lib/specials";
@@ -26,7 +27,7 @@ import { categoryAnchor } from "./category-anchor";
 import { CategoryCard } from "./category-card";
 import { Disclosure } from "./disclosure";
 import { ItemPriceFields } from "./item-price-fields";
-import { FilterRow, ItemsBody, MenuFinder } from "./menu-filter";
+import { FilterRow, FoldToggle, ItemsBody, MenuFinder } from "./menu-filter";
 import { Pill } from "./pill";
 import { RememberedCategorySelect } from "./remembered-category-select";
 import { SpecialsSection } from "./specials-section";
@@ -50,30 +51,33 @@ export async function MenuScreen() {
     isOwner ? listSpecials(tenant) : [],
   ]);
   const canAddItem = isOwner && menu.categories.length > 0;
+  // With no photo anywhere, a placeholder on every row says nothing.
+  const anyPhoto = menu.categories.some((category) => category.items.some((item) => item.photoKey));
   const sections = menu.categories.map((category) => ({
     id: category.id,
     name: category.name,
-    head: <CategoryHead category={category} isOwner={isOwner} />,
-    foot: isOwner ? (
-      <ArchiveCategory
+    head: <CategoryHead category={category} />,
+    editor: isOwner ? (
+      <CategoryEditor
         category={category}
         others={menu.categories.filter((other) => other.id !== category.id)}
       />
     ) : undefined,
     content: (
-      <CategoryItems category={category} all={menu.categories} pricing={menu.pricing} isOwner={isOwner} />
+      <CategoryItems
+        category={category}
+        all={menu.categories}
+        pricing={menu.pricing}
+        isOwner={isOwner}
+        anyPhoto={anyPhoto}
+      />
     ),
   }));
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className={cn("flex flex-col gap-6", !isOwner && "max-w-3xl")}>
       <PageHeader
         title="Menu"
-        subtitle={
-          isOwner
-            ? "Categories, items and prices, as customers see them."
-            : "Mark an item sold out the moment it runs out."
-        }
         actions={
           <>
             {/* Not a Link: it's a plain HTML response, not a page of this app. */}
@@ -95,10 +99,10 @@ export async function MenuScreen() {
                 noun={{ one: "item", other: "items" }}
                 intro={
                   <p>
-                    Columns: category, name, description, price_usd, price_zig and available (yes
-                    or no, blank is yes). Each item needs a USD price, a ZiG price, or both; leave
-                    price_zig blank to calculate it from the rate. New categories are added, and
-                    an item already in its category is skipped.
+                    Columns: category, name, description, price_usd, price_zig, available (yes or
+                    no, blank is yes). Give a USD price, a ZiG price or both; a blank price_zig is
+                    calculated from the rate. New categories are added; items already in their
+                    category are skipped.
                   </p>
                 }
               />
@@ -106,7 +110,7 @@ export async function MenuScreen() {
             {canAddItem && (
               <a
                 href="#add-item"
-                className={cn(buttonVariants({ variant: "primary", size: "staff" }), "hidden md:inline-flex")}
+                className={cn(buttonVariants({ variant: "secondary", size: "staff" }), "hidden md:inline-flex")}
               >
                 <Plus aria-hidden />
                 Add item
@@ -124,7 +128,7 @@ export async function MenuScreen() {
       <div
         className={cn(
           "grid gap-6",
-          isOwner ? "lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start" : "max-w-3xl",
+          isOwner && "lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start",
         )}
       >
         <div className="flex min-w-0 flex-col gap-4">
@@ -278,9 +282,6 @@ const CATEGORY_PICKS = ["Starters", "Mains", "Sides", "Drinks", "Desserts"];
 function FirstCategory() {
   return (
     <Card as="section" aria-labelledby="first-category-title" className="flex flex-col gap-4 p-5 sm:p-8">
-      <span aria-hidden className="grid size-12 place-items-center rounded-card bg-surface-2 text-ink [&_svg]:size-6">
-        <BookOpen strokeWidth={1.75} />
-      </span>
       <div className="flex flex-col gap-1">
         <h2 id="first-category-title" className="text-title font-semibold">
           Start your menu with a category
@@ -322,13 +323,13 @@ function SideCard({ title, id, children }: { title: string; id?: string; childre
 
 function CategorySelect({ categories, defaultValue }: { categories: Category[]; defaultValue?: string }) {
   return (
-    <select name="categoryId" defaultValue={defaultValue} className={inputClassName}>
+    <Select name="categoryId" defaultValue={defaultValue}>
       {categories.map((category) => (
         <option key={category.id} value={category.id}>
           {category.name}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -423,47 +424,60 @@ function ItemPrices({
 
 type Category = Menu["categories"][number];
 
-/** The category's name, or for owners the form that renames it, and its count. */
-function CategoryHead({ category, isOwner }: { category: Category; isOwner: boolean }) {
-  const count = (
-    <span className="shrink-0 text-caption text-ink-2 tabular-nums">
-      {category.items.length} {category.items.length === 1 ? "item" : "items"}
-    </span>
-  );
-  if (!isOwner) {
-    return (
-      <div className="flex min-h-10 items-center justify-between gap-3">
-        <h2 className="text-title font-semibold">{category.name}</h2>
-        {count}
-      </div>
-    );
-  }
+/** The category's name, and its count, which folds its items away. */
+function CategoryHead({ category }: { category: Category }) {
   return (
-    <ActionForm
-      action={`/api/menu/categories/${category.id}`}
-      savedMessage="Renamed."
-      className="flex flex-col gap-1"
-    >
-      <div className="flex items-center gap-2">
-        <label className="min-w-0 flex-1">
-          <span className="sr-only">Category name</span>
-          <input
-            name="name"
-            defaultValue={category.name}
-            required
-            maxLength={200}
-            className={cn(
-              inputClassName,
-              "min-h-10 border-transparent bg-transparent px-2 py-1 text-title font-semibold hover:border-line focus:bg-surface",
-            )}
-          />
-        </label>
-        <span className="hidden sm:inline">{count}</span>
-        <Button type="submit" variant="ghost" size="compact">
-          Rename
-        </Button>
+    <div className="flex min-h-10 items-center justify-between gap-3">
+      <h2 className="min-w-0 text-title font-semibold">{category.name}</h2>
+      <FoldToggle categoryId={category.id} count={category.items.length} />
+    </div>
+  );
+}
+
+/**
+ * Rename and archive: upkeep done now and then, so it is folded away, like an
+ * item's editor. A <details>, so it opens without JavaScript.
+ */
+function CategoryEditor({ category, others }: { category: Category; others: Category[] }) {
+  return (
+    <details className="group/category">
+      <summary
+        title={`Edit category ${category.name}`}
+        className={cn(buttonVariants({
+          variant: "ghost",
+          size: "compact",
+          className:
+            "absolute top-2 right-3 size-10 cursor-pointer list-none px-0 group-open/category:bg-surface-2 [&::-webkit-details-marker]:hidden",
+        }))}
+      >
+        <span className="sr-only">Edit category {category.name}</span>
+        <Pencil aria-hidden className="group-open/category:hidden" />
+        <ChevronUp aria-hidden className="hidden group-open/category:block" />
+      </summary>
+      <div className="flex flex-col gap-4 border-b border-line bg-page p-4">
+        <ActionForm
+          action={`/api/menu/categories/${category.id}`}
+          savedMessage="Renamed."
+          className="flex flex-col gap-2"
+        >
+          <div className="flex items-end gap-2">
+            <Field label="Category name" className="flex-1">
+              <input
+                name="name"
+                defaultValue={category.name}
+                required
+                maxLength={200}
+                className={inputClassName}
+              />
+            </Field>
+            <Button type="submit" variant="secondary" size="staff">
+              Rename<span className="sr-only"> {category.name}</span>
+            </Button>
+          </div>
+        </ActionForm>
+        <ArchiveCategory category={category} others={others} />
       </div>
-    </ActionForm>
+    </details>
   );
 }
 
@@ -472,11 +486,13 @@ function CategoryItems({
   all,
   pricing,
   isOwner,
+  anyPhoto,
 }: {
   category: Category;
   all: Category[];
   pricing: Pricing;
   isOwner: boolean;
+  anyPhoto: boolean;
 }) {
   if (category.items.length === 0) {
     return <p className="px-4 py-5 text-ink-2">Nothing here yet.</p>;
@@ -490,7 +506,10 @@ function CategoryItems({
           <FilterRow key={item.id} name={item.name} className="relative px-4 py-3">
             <div
               className={cn(
-                "grid grid-cols-[48px_minmax(0,1fr)] items-start gap-x-3 gap-y-2 @lg:grid-cols-[48px_minmax(0,1fr)_auto_auto] @lg:gap-x-4",
+                "grid items-start gap-x-3 gap-y-2 @lg:gap-x-4",
+                anyPhoto
+                  ? "grid-cols-[48px_minmax(0,1fr)] @lg:grid-cols-[48px_minmax(0,1fr)_auto_auto]"
+                  : "grid-cols-[minmax(0,1fr)] @lg:grid-cols-[minmax(0,1fr)_auto_auto]",
                 isOwner && "@lg:pr-12",
               )}
             >
@@ -507,14 +526,14 @@ function CategoryItems({
                     !item.available && "opacity-50 grayscale",
                   )}
                 />
-              ) : (
+              ) : anyPhoto ? (
                 <span
                   aria-hidden
                   className="row-span-3 flex size-12 items-center justify-center rounded-control bg-surface-2 text-ink-2 @lg:row-span-1 [&_svg]:size-5 [&_svg]:opacity-60"
                 >
                   <ImageIcon strokeWidth={1.5} />
                 </span>
-              )}
+              ) : null}
               <div className={cn("flex min-w-0 flex-col gap-0.5 pt-1", isOwner && "pr-12 @lg:pr-0")}>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className={cn("text-lead font-semibold", !item.available && "text-ink-2")}>
@@ -670,7 +689,7 @@ function ItemEditor({
             confirmation={{
               title: `Archive ${item.name}?`,
               description:
-                "Customers will stop seeing it. Archiving can't be undone: an archived item can't be brought back.",
+                "Customers will stop seeing it. Archiving can't be undone.",
               confirmLabel: "Archive item",
               cancelLabel: "Keep item",
             }}
@@ -692,7 +711,7 @@ function ArchiveCategory({ category, others }: { category: Category; others: Cat
   const hasItems = category.items.length > 0;
   if (hasItems && others.length === 0) {
     return (
-      <p className="text-caption text-ink-2">
+      <p className="border-t border-line pt-4 text-caption text-ink-2">
         Add another category before archiving this one, so its items have somewhere to go.
       </p>
     );
@@ -702,25 +721,25 @@ function ArchiveCategory({ category, others }: { category: Category; others: Cat
       action={`/api/menu/categories/${category.id}/archive`}
       confirmation={{
         title: `Archive ${category.name}?`,
-        description: `Customers will stop seeing it.${hasItems ? " Its items move to the category you chose." : ""} Archiving can't be undone: an archived category can't be brought back.`,
+        description: `Customers will stop seeing it.${hasItems ? " Its items move to the category you chose." : ""} Archiving can't be undone.`,
         confirmLabel: "Archive category",
         cancelLabel: "Keep category",
       }}
-      className="flex flex-col gap-1"
+      className="flex flex-col gap-1 border-t border-line pt-4"
     >
-      <div className="flex flex-wrap items-end gap-2">
+      <div className="flex flex-wrap items-end gap-3">
         {hasItems && (
           <Field label="Move its items to" className="w-full max-w-56">
-            <select name="moveItemsTo" required className={cn(inputClassName, "min-h-10 py-2")}>
+            <Select name="moveItemsTo" required>
               {others.map((other) => (
                 <option key={other.id} value={other.id}>
                   {other.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
         )}
-        <Button type="submit" variant="danger-ghost" size="compact">
+        <Button type="submit" variant="danger-secondary" size="staff">
           Archive category
         </Button>
       </div>

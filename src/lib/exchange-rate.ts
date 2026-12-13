@@ -63,6 +63,28 @@ export async function latestRate(
 export const getCurrentRate = (ctx: Pick<TenantContext, "restaurantId">) =>
   withTenant(ctx, (tx) => latestRate(tx, ctx.restaurantId));
 
+/** setExchangeRate's write, inside a transaction the caller holds. */
+export async function insertExchangeRate(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  rate: NewExchangeRate,
+) {
+  const [added] = await tx
+    .insert(exchangeRates)
+    .values({
+      restaurantId: ctx.restaurantId,
+      usdToZig: rate.usdToZig,
+      setBy: ctx.staffId,
+    })
+    .returning({ id: exchangeRates.id });
+  await recordAudit(tx, ctx, {
+    action: "exchange_rate.set",
+    entityType: "exchange_rate",
+    entityId: added.id,
+    details: { usdToZig: rate.usdToZig },
+  });
+}
+
 /**
  * The history's newest row, and the audit entry that goes with it. A rate that would
  * leave a special above its item's normal price is refused by Postgres (S-45), and
@@ -73,22 +95,7 @@ export async function setExchangeRate(
   rate: NewExchangeRate,
 ): Promise<"saved" | { above: SpecialAbove[] }> {
   try {
-    await withTenant(ctx, async (tx) => {
-      const [added] = await tx
-        .insert(exchangeRates)
-        .values({
-          restaurantId: ctx.restaurantId,
-          usdToZig: rate.usdToZig,
-          setBy: ctx.staffId,
-        })
-        .returning({ id: exchangeRates.id });
-      await recordAudit(tx, ctx, {
-        action: "exchange_rate.set",
-        entityType: "exchange_rate",
-        entityId: added.id,
-        details: { usdToZig: rate.usdToZig },
-      });
-    });
+    await withTenant(ctx, (tx) => insertExchangeRate(tx, ctx, rate));
   } catch (error) {
     const above = specialsAbove(error);
     if (above) return { above };

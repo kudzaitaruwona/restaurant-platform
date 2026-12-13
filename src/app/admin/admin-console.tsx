@@ -23,13 +23,15 @@ import {
 } from "@/lib/tenant/platform-admin";
 import { inviteStatus } from "@/lib/invite-status";
 import { RESTAURANTS_MAX_ROWS } from "@/lib/restaurant-import";
+import { SAMPLE_RATE } from "@/lib/sample-data";
 import { BookingMetricsPanel } from "../dashboard/booking-metrics";
 import { InviteStatusLabel } from "../dashboard/staff/invite-status";
-import { easeOut, pressable } from "../motion";
+import { pressable } from "../motion";
 import { AdminForm } from "./admin-form";
 import { CopyMessage } from "./copy-message";
 import { NewRestaurantSheet } from "./new-restaurant-sheet";
 import { RestaurantList, type RestaurantListItem } from "./restaurant-list";
+import { SampleData } from "./sample-data";
 import { ownerSignInMessage } from "./sign-in-message";
 
 const currencyModeLabels: Record<CurrencyMode, string> = {
@@ -40,16 +42,19 @@ const currencyModeLabels: Record<CurrencyMode, string> = {
   both: "USD and ZiG equally",
 };
 
-/** Each item's rule in plain words, as derived by the platform_onboarding_checklist function, migration 0028. */
+/**
+ * What to do about each item that isn't done, matching how the
+ * platform_onboarding_checklist function derives it (migration 0028).
+ */
 const onboardingRules: Record<(typeof onboardingItems)[number]["key"], string> = {
-  menuEntered: "Done when at least one menu item is live.",
-  photos: "Done when a live item has a photo.",
-  exchangeRateSet: "Done once any rate is saved. It is set on the Menu page.",
-  tablesAdded: "Done when a table is live.",
+  menuEntered: "Add a menu item.",
+  photos: "Add a photo to a menu item.",
+  exchangeRateSet: "Save an exchange rate on the Menu page.",
+  tablesAdded: "Add a table.",
   qrCodesPrinted: "Tick once the codes are printed and on the tables.",
-  bookingHoursSet: "Done when there is a service period.",
+  bookingHoursSet: "Add a service period.",
   bookingEnabled:
-    "Done when online booking is on. It needs a bookable table, a service period and a contact phone.",
+    "Turn on online booking. It needs a bookable table, a service period and a contact phone.",
 };
 
 /**
@@ -125,23 +130,10 @@ function Onboarding({
   return (
     <section className="flex flex-col gap-3 border-t border-line p-4 md:px-5">
       <div className="flex items-center justify-between gap-3">
-        <h4 className="text-caption font-medium text-ink-2">Onboarding</h4>
+        <h4 className="text-body font-semibold">Onboarding</h4>
         <p className="text-caption text-ink-2 tabular-nums">
           {done} of {onboardingItems.length} done
         </p>
-      </div>
-      <div
-        aria-hidden
-        className="h-1.5 overflow-hidden rounded-full bg-surface-2"
-      >
-        {/* scaleX, not width: it eases along on the GPU when a tick refreshes it. */}
-        <div
-          className={cn(
-            "h-full origin-left rounded-full bg-accent transition-transform duration-300 motion-reduce:transition-none",
-            easeOut,
-          )}
-          style={{ transform: `scaleX(${done / onboardingItems.length})` }}
-        />
       </div>
       <ul className="flex flex-col divide-y divide-line">
         {onboardingItems.map(({ key, label }) => (
@@ -156,10 +148,12 @@ function Onboarding({
                 {label}
                 <span className="sr-only">{checklist[key] ? ", done" : ", not done"}</span>
               </span>
-              <span className="text-caption text-ink-2">
-                {onboardingRules[key]}
-                {key === "qrCodesPrinted" && !checklist.tablesAdded && " No tables yet."}
-              </span>
+              {!checklist[key] && (
+                <span className="text-caption text-ink-2">
+                  {onboardingRules[key]}
+                  {key === "qrCodesPrinted" && !checklist.tablesAdded && " No tables yet."}
+                </span>
+              )}
               {/* A button of the restaurant's one way in, saying where it lands. */}
               <button
                 type="submit"
@@ -224,7 +218,7 @@ function whatsAppIntro(owners: OwnerOnCard[], timezone: string) {
   const kinds = owners.map((owner) => inviteStatus(owner, timezone).kind);
   if (kinds.every((kind) => kind === "joined")) return undefined;
   if (kinds.includes("not_invited")) {
-    return "They haven't been invited yet. Send the invite above, or send them this on WhatsApp.";
+    return "Or send this on WhatsApp:";
   }
   if (kinds.includes("not_sent")) {
     return "The invite email didn't go. Send it again above, or send them this on WhatsApp.";
@@ -272,15 +266,19 @@ function restaurantItem({
           <p className="text-caption text-ink-2">
             /r/{restaurant.slug} · {restaurant.timezone} ·{" "}
             {currencyModeLabels[restaurant.currencyMode]}
-            {done !== undefined && checklist && ` · ${done} of ${onboardingItems.length} set up`}
           </p>
+          {done !== undefined && (
+            <p className="text-caption text-ink-2 tabular-nums">
+              {done} of {onboardingItems.length} set up
+            </p>
+          )}
         </div>
         <form
           method="post"
           action={`/api/admin/restaurants/${restaurant.id}/enter`}
           id={enterFormId(restaurant.id)}
         >
-          <Button type="submit" size="compact" className={pressable}>
+          <Button type="submit" variant="secondary" size="compact" className={pressable}>
             Enter restaurant
             <ArrowRight aria-hidden strokeWidth={1.75} />
           </Button>
@@ -324,11 +322,19 @@ function restaurantItem({
         </section>
         {metrics && (
           <section className="flex flex-col gap-3 border-t border-line p-4 md:px-5">
-            <h4 className="text-caption font-medium text-ink-2">Bookings</h4>
-            <BookingMetricsPanel metrics={metrics} />
+            <h4 className="text-body font-semibold">Bookings</h4>
+            {/* Nothing to count yet: one line, not three empty tiles. */}
+            {metrics.onlineShare === null && metrics.noShowRate === null ? (
+              <p className="text-caption text-ink-2">No bookings yet</p>
+            ) : (
+              <BookingMetricsPanel metrics={metrics} />
+            )}
           </section>
         )}
         {checklist && <Onboarding restaurant={restaurant} checklist={checklist} />}
+        {checklist && !checklist.menuEntered && !checklist.tablesAdded && (
+          <SampleData restaurantId={restaurant.id} restaurantName={restaurant.name} rate={SAMPLE_RATE} />
+        )}
       </>
     ),
   };

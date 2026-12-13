@@ -417,26 +417,30 @@ export function categoryWarnings(ctx: Tenant, name: string, categoryId?: string)
  * keep the two alike.
  */
 export async function addCategory(ctx: Writer, category: NewCategory) {
-  const { restaurantId } = ctx;
-  await withTenant(ctx, async (tx) => {
-    const [added] = await tx
-      .insert(categories)
-      .values({
-        restaurantId,
-        name: category.name,
-        sortOrder: sql`(
-          select coalesce(max(${categories.sortOrder}), -1) + 1 from ${categories}
-          where ${eq(categories.restaurantId, restaurantId)}
-        )`,
-      })
-      .returning({ id: categories.id });
-    await recordAdminAction(tx, ctx, {
-      action: "category.create",
-      entityType: "category",
-      entityId: added.id,
-    });
-  });
+  await withTenant(ctx, (tx) => insertCategory(tx, ctx, category));
   revalidateMenu(ctx);
+}
+
+/** addCategory inside a transaction the caller holds; it revalidates after commit. */
+export async function insertCategory(tx: TenantTransaction, ctx: Writer, category: NewCategory) {
+  const { restaurantId } = ctx;
+  const [added] = await tx
+    .insert(categories)
+    .values({
+      restaurantId,
+      name: category.name,
+      sortOrder: sql`(
+        select coalesce(max(${categories.sortOrder}), -1) + 1 from ${categories}
+        where ${eq(categories.restaurantId, restaurantId)}
+      )`,
+    })
+    .returning({ id: categories.id });
+  await recordAdminAction(tx, ctx, {
+    action: "category.create",
+    entityType: "category",
+    entityId: added.id,
+  });
+  return added;
 }
 
 /**

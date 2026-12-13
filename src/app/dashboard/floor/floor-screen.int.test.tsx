@@ -416,7 +416,7 @@ describe("the table detail screen", () => {
     as(r);
 
     const html = renderToStaticMarkup(await TableDetailScreen({ tableId: r.tableId }));
-    expect(html).toContain("No open session");
+    expect(html).toContain(">Free</span></p>");
     expect(html).not.toContain("/clear");
     expect(html).not.toContain("/force-close");
   });
@@ -444,7 +444,7 @@ describe("the table detail screen", () => {
       const reopen = html.match(new RegExp(`<form[^>]*action="/api/floor/${r.tableId}/reopen"[^>]*>.*?</form>`))?.[0] ?? "";
       expect(reopen).toContain(`name="session" value="${id}"`);
       expect(reopen).toContain("Reopen");
-      expect(html).toContain("No open session");
+      expect(html).toContain(">Free</span></p>");
       expect(html).toMatch(new RegExp(`Closed</dt><dd[^>]*>${clock(closedAt)}, closed as idle<`));
       expect(html).toMatch(new RegExp(`Reopen until</dt><dd[^>]*>${clock(new Date(closedAt.getTime() + 15 * 60_000))}<`));
     });
@@ -455,7 +455,7 @@ describe("the table detail screen", () => {
       await closedAgo(r, 16);
 
       const html = renderToStaticMarkup(await TableDetailScreen({ tableId: r.tableId }));
-      expect(html).toContain("No open session");
+      expect(html).toContain(">Free</span></p>");
       expect(html).not.toContain("/reopen");
     });
 

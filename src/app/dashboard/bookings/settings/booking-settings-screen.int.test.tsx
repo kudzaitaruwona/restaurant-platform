@@ -271,6 +271,9 @@ describe("/dashboard/bookings/settings", () => {
     expect(html).toContain('value="14:00"');
     expect(html).toContain('value="15:00"');
     expect(html.match(/action="\/api\/bookings\/periods"/g)).toHaveLength(7);
+    // Seven forms of the same controls, so each button says which day it is for.
+    expect(html).toContain('Add period<span class="sr-only"> on Sunday</span>');
+    expect(html.replaceAll("<!-- -->", "")).toContain('Delete<span class="sr-only"> Lunch on Monday</span>');
   });
 
   it("stops listing what's missing once it all exists, and offers to turn booking off when it's on", async () => {

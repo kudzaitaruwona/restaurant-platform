@@ -51,14 +51,14 @@ export function deactivateConfirmation(member: {
         description:
           "You'll be signed out at once and won't be able to sign in. Another owner can reactivate you later from this page.",
         confirmLabel: "Deactivate me",
-        cancelLabel: "Keep",
+        cancelLabel: "Keep active",
       }
     : {
         title: `Deactivate ${member.displayName}?`,
         description:
           "They'll be signed out at once and won't be able to sign in. You can reactivate them later from this page.",
         confirmLabel: "Deactivate",
-        cancelLabel: "Keep",
+        cancelLabel: "Keep active",
       };
 }
 

@@ -1,12 +1,12 @@
 import Link from "next/link";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { buttonVariants } from "./button";
+import { buttonVariants, compactHitArea } from "./button";
 
 const square = {
   default: "size-11 px-0",
   staff: "size-12 px-0",
-  compact: "size-10 px-0",
+  compact: `size-10 px-0 ${compactHitArea}`,
 } as const;
 
 type IconButtonProps = {
@@ -15,7 +15,7 @@ type IconButtonProps = {
   /** A Lucide icon element, e.g. `<Phone />`. Sized 20px unless it says otherwise. */
   icon: ReactNode;
   variant?: "secondary" | "ghost" | "primary" | "soft" | "danger-ghost";
-  /** default 44px, staff 48px, compact 40px. */
+  /** default 44px, staff 48px, compact 40px (44px hit area). */
   size?: keyof typeof square;
   /** Renders a link instead of a button: next/link for "/..." paths, a plain <a> for tel:, https: and the rest. */
   href?: string;

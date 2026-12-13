@@ -53,6 +53,9 @@ const sourceLabel = { online: "Online", staff: "Added by staff" } as const;
 const rowGrid =
   "grid grid-cols-[3rem_minmax(0,1fr)_auto] gap-x-3 md:grid-cols-[72px_minmax(0,1fr)_76px_64px_140px_264px] md:gap-x-4";
 
+/** A booking's second lines: under the name on a phone, across the status column too. */
+const underName = "col-span-2 col-start-2 mt-1 min-w-0 md:mt-0";
+
 /**
  * The day view (spec 04) for anyone on the team (S-26): a day's bookings by
  * service period, with the status actions. Every time on it is the restaurant's.
@@ -104,7 +107,7 @@ export async function BookingsScreen({
 
       <nav
         aria-label="Choose a day"
-        className={cn(cardClassName, "flex flex-wrap items-center gap-x-3 gap-y-1 p-1 md:p-2")}
+        className="flex flex-wrap items-center gap-x-3 gap-y-1"
       >
         <div className="flex min-w-0 flex-1 items-center gap-1 md:gap-2">
           <IconButton
@@ -138,7 +141,7 @@ export async function BookingsScreen({
         <form
           method="get"
           action="/dashboard/bookings"
-          className="flex w-full items-center gap-2 px-1 pb-1 md:w-auto md:p-0"
+          className="flex w-full items-center gap-2 md:w-auto"
         >
           <label htmlFor="go-to-date" className="sr-only">
             Go to date
@@ -161,7 +164,7 @@ export async function BookingsScreen({
 
       {day.isPast && (
         <Notice role="status">
-          This day has passed, so bookings can&apos;t be added to it. Choose today or a later day to add one.
+          This day has passed, so bookings can&apos;t be added to it.
         </Notice>
       )}
       {day.closures.length > 0 && (
@@ -203,9 +206,14 @@ export async function BookingsScreen({
               <span className="text-body font-medium tabular-nums">
                 {plural(group.bookingCount, "booking")}, {plural(group.covers, "cover")}
               </span>
-              <span className="text-caption text-ink-2">
-                {group.rows.length === 0 ? "No bookings." : "Cancelled and no-shows not counted"}
-              </span>
+              {group.rows.length === 0 ? (
+                <span className="text-caption text-ink-2">No bookings.</span>
+              ) : (
+                // Only where one is listed that the count leaves out.
+                group.rows.some((row) => row.status === "cancelled" || row.status === "no_show") && (
+                  <span className="text-caption text-ink-2">Cancelled and no-shows not counted</span>
+                )
+              )}
             </div>
             {group.rows.length > 0 && (
               <div className={cn(cardClassName, "overflow-hidden")}>
@@ -261,18 +269,19 @@ function BookingRow({ row, moves }: { row: DayRow; moves: MoveTarget[] }) {
         {row.time}
       </span>
 
-      <div className="flex min-w-0 flex-col gap-1 break-words">
-        <p className="text-lead leading-snug font-semibold">
+      {/* On a phone only the name shares its line with the status; the rest runs under both. */}
+      <div className="contents break-words md:flex md:min-w-0 md:flex-col md:gap-1">
+        <p className="min-w-0 text-lead leading-snug font-semibold">
           <span className={closed ? "text-ink-2 line-through decoration-1" : undefined}>{row.guestName}</span>
           <span className="ml-2 hidden text-caption font-normal text-ink-2 md:inline">
             {sourceLabel[row.source]}
           </span>
         </p>
-        <p className="text-caption text-ink-2 tabular-nums md:hidden">
+        <p className={cn(underName, "text-caption text-ink-2 tabular-nums md:hidden")}>
           Party of {row.partySize}, table {row.table}, {row.source === "online" ? "online" : "added by staff"}
         </p>
         {row.note && (
-          <p className="flex items-start gap-1.5 text-body">
+          <p className={cn(underName, "flex items-start gap-1.5 text-body")}>
             <StickyNote aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-2" />
             <span className="sr-only">Note: </span>
             <span className="min-w-0 break-words">{row.note}</span>
@@ -283,7 +292,10 @@ function BookingRow({ row, moves }: { row: DayRow; moves: MoveTarget[] }) {
             role="img"
             aria-label="WhatsApp confirmation failed: call the guest"
             title="WhatsApp confirmation failed: call the guest"
-            className="mt-0.5 inline-flex items-center gap-2 self-start rounded-full bg-attention-soft py-1 pr-3 pl-2 text-caption font-medium text-ink"
+            className={cn(
+              underName,
+              "inline-flex items-center gap-2 justify-self-start rounded-full bg-attention-soft py-1 pr-3 pl-2 text-caption font-medium text-ink md:mt-0.5 md:self-start",
+            )}
           >
             <TriangleAlert aria-hidden className="size-4 shrink-0 text-attention" />
             WhatsApp confirmation failed. Call the guest.
@@ -306,7 +318,7 @@ function BookingRow({ row, moves }: { row: DayRow; moves: MoveTarget[] }) {
         {row.table}
       </span>
 
-      <div className="flex flex-col items-end gap-1.5 md:flex-row md:flex-wrap md:items-center">
+      <div className="flex flex-col items-end gap-1.5 max-md:col-start-3 max-md:row-start-1 md:flex-row md:flex-wrap md:items-center">
         <StatusPill status={row.status} />
         {row.late && <StatusPill status="late" />}
       </div>

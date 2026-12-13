@@ -1,4 +1,4 @@
-import { Archive, ArrowDown, ArrowUp, Plus, Printer, QrCode, RefreshCw } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, Plus, Printer, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CsvImportDialog } from "@/components/csv-import-dialog";
@@ -15,6 +15,9 @@ import { ActionForm } from "../action-form";
 import { StaffTopBarAction } from "../shell/top-bar-action";
 import { Field, inputClassName } from "../field";
 
+/** The columns, shared by the header and every row so they line up. */
+const columns = "md:grid-cols-[1.75rem_minmax(0,1fr)_6rem_8rem_7.5rem]";
+
 /** A form with no controls of its own: it takes room only once it has an answer to show. */
 const answerOnly = "has-[[role]]:pt-2";
 
@@ -22,9 +25,9 @@ const answerOnly = "has-[[role]]:pt-2";
  * The table manager: owner only (S-26). Add, edit, reorder, archive and regenerate a table's code.
  *
  * Layout (S-41): one row per table, edited in place. The row's controls all sit
- * inside its edit form; Move up, Move down, Regenerate QR and Archive submit
- * forms of their own (by `form=`), which show their answers under the row.
- * The rare, destructive two sit behind More and confirm in a dialog.
+ * inside its edit form; Move up, Move down, Regenerate QR and Archive, behind
+ * More, submit forms of their own (by `form=`), which show their answers under
+ * the row. The destructive two confirm in a dialog.
  */
 export async function TablesScreen() {
   const tenant = await getTenantContext();
@@ -40,7 +43,6 @@ export async function TablesScreen() {
     <div className="flex max-w-4xl flex-col gap-6">
       <PageHeader
         title="Tables"
-        subtitle="Each table has its own QR code. Guests scan it to see the menu and order."
         actions={
           <>
             <CsvImportDialog
@@ -67,7 +69,7 @@ export async function TablesScreen() {
             {tables.length > 0 && (
               <a
                 href="#add-table"
-                className={cn(buttonVariants({ variant: "primary", size: "staff" }), "hidden md:inline-flex")}
+                className={cn(buttonVariants({ variant: "secondary", size: "staff" }), "hidden md:inline-flex")}
               >
                 <Plus aria-hidden />
                 Add table
@@ -88,12 +90,15 @@ export async function TablesScreen() {
         <Card className="overflow-hidden">
           <div
             aria-hidden
-            className="hidden items-center gap-3 border-b border-line px-4 py-2.5 text-caption font-medium text-ink-2 md:flex"
+            className={cn(
+              columns,
+              "hidden gap-x-3 border-b border-line px-4 py-2.5 text-caption font-medium text-ink-2 md:grid",
+            )}
           >
-            <span className="w-7">#</span>
-            <span className="flex-1">Label</span>
-            <span className="w-24">Seats</span>
-            <span className="w-[333px]">Online booking</span>
+            <span>#</span>
+            <span>Label</span>
+            <span>Seats</span>
+            <span>Bookable online</span>
           </div>
           <ul className="divide-y divide-line">
             {tables.map((table, index) => {
@@ -105,87 +110,80 @@ export async function TablesScreen() {
                     savedMessage="Saved."
                     className="flex flex-col gap-1"
                   >
-                    <div className="flex flex-wrap items-end gap-x-3 gap-y-1 md:flex-nowrap md:items-center">
-                      <div className="flex min-w-0 flex-1 basis-full items-end gap-3 md:basis-auto md:items-center">
-                        <span
-                          className="flex h-12 w-7 shrink-0 items-center whitespace-nowrap text-lead font-semibold text-ink-2 tabular-nums"
-                          title="Position in the list"
-                        >
-                          {index + 1}
-                        </span>
-                        <Field
-                          label={<span className="md:sr-only">Label</span>}
-                          className="min-w-0 flex-1"
-                        >
-                          <input
-                            name="label"
-                            defaultValue={table.label}
-                            required
-                            maxLength={50}
-                            className={cn(inputClassName, "font-semibold")}
-                          />
-                        </Field>
-                        <Field
-                          label={<span className="md:sr-only">Seats</span>}
-                          className="w-20 shrink-0 md:w-24"
-                        >
-                          <input
-                            name="capacity"
-                            type="number"
-                            inputMode="numeric"
-                            min={1}
-                            max={100}
-                            defaultValue={table.capacity}
-                            required
-                            className={inputClassName}
-                          />
-                        </Field>
-                      </div>
-                      <div className="flex w-full min-w-0 items-center gap-1 sm:pl-10 md:w-auto md:pl-0">
-                        <input type="hidden" name="bookable" value="false" />
-                        <label className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2.5 pr-2 leading-tight font-medium md:flex-none md:pr-3">
-                          <input
-                            type="checkbox"
-                            name="bookable"
-                            value="true"
-                            defaultChecked={table.bookable}
-                            className="size-5 shrink-0 cursor-pointer accent-brand"
-                          />
-                          <span className="wrap-normal">Bookable online</span>
-                        </label>
-                        <Button type="submit" variant="secondary" size="compact" className="mr-1 md:mr-2">
-                          Save
-                        </Button>
-                        <IconButton
-                          type="submit"
-                          form={formId("up")}
-                          label={`Move table ${table.label} up`}
-                          icon={<ArrowUp />}
-                          variant="ghost"
-                          size="compact"
-                          disabled={index === 0}
+                    <div
+                      className={cn(
+                        columns,
+                        "grid grid-cols-[1.75rem_minmax(0,1fr)_5rem] items-end gap-x-3 gap-y-1 md:items-center",
+                      )}
+                    >
+                      <span
+                        className="flex h-12 w-7 shrink-0 items-center whitespace-nowrap text-lead font-semibold text-ink-2 tabular-nums"
+                        title="Position in the list"
+                      >
+                        {index + 1}
+                      </span>
+                      <Field label={<span className="md:sr-only">Label</span>} className="min-w-0">
+                        <input
+                          name="label"
+                          defaultValue={table.label}
+                          required
+                          maxLength={50}
+                          className={cn(inputClassName, "font-semibold")}
                         />
-                        <IconButton
-                          type="submit"
-                          form={formId("down")}
-                          label={`Move table ${table.label} down`}
-                          icon={<ArrowDown />}
-                          variant="ghost"
-                          size="compact"
-                          disabled={index === tables.length - 1}
+                      </Field>
+                      <Field label={<span className="md:sr-only">Seats</span>}>
+                        <input
+                          name="capacity"
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          max={100}
+                          defaultValue={table.capacity}
+                          required
+                          className={inputClassName}
                         />
-                        <RowMenu
-                          label={`More for table ${table.label}`}
-                          className="size-10 border-transparent bg-transparent"
-                        >
-                          <RowMenuItem icon={<RefreshCw />} form={formId("regenerate")}>
-                            Regenerate QR
-                          </RowMenuItem>
-                          <RowMenuSeparator />
-                          <RowMenuItem icon={<Archive />} tone="danger" form={formId("archive")}>
-                            Archive table
-                          </RowMenuItem>
-                        </RowMenu>
+                      </Field>
+                      <div className="col-span-full flex items-center justify-between gap-2 sm:col-start-2 sm:col-end-[-1] md:contents">
+                        <div>
+                          <input type="hidden" name="bookable" value="false" />
+                          <label className="flex min-h-12 min-w-12 cursor-pointer items-center gap-2.5 leading-tight font-medium">
+                            <input
+                              type="checkbox"
+                              name="bookable"
+                              value="true"
+                              defaultChecked={table.bookable}
+                              className="size-5 shrink-0 cursor-pointer accent-brand"
+                            />
+                            <span className="wrap-normal md:sr-only">Bookable online</span>
+                          </label>
+                        </div>
+                        <div className="flex items-center justify-end gap-1">
+                          <Button type="submit" variant="ghost" size="compact">
+                            Save<span className="sr-only"> table {table.label}</span>
+                          </Button>
+                          <RowMenu
+                            label={`More for table ${table.label}`}
+                            className="size-10 border-transparent bg-transparent"
+                          >
+                            <RowMenuItem icon={<ArrowUp />} form={formId("up")} disabled={index === 0}>
+                              Move up
+                            </RowMenuItem>
+                            <RowMenuItem
+                              icon={<ArrowDown />}
+                              form={formId("down")}
+                              disabled={index === tables.length - 1}
+                            >
+                              Move down
+                            </RowMenuItem>
+                            <RowMenuItem icon={<RefreshCw />} form={formId("regenerate")}>
+                              Regenerate QR
+                            </RowMenuItem>
+                            <RowMenuSeparator />
+                            <RowMenuItem icon={<Archive />} tone="danger" form={formId("archive")}>
+                              Archive table
+                            </RowMenuItem>
+                          </RowMenu>
+                        </div>
                       </div>
                     </div>
                   </ActionForm>
@@ -207,7 +205,7 @@ export async function TablesScreen() {
                     confirmation={{
                       title: `Archive table ${table.label}?`,
                       description:
-                        "Its printed QR code will stop working. Archiving can't be undone: an archived table can't be brought back." +
+                        "Its printed QR code will stop working. Archiving can't be undone." +
                         (onlyBookableTable && table.bookable
                           ? " It's the last table guests can book, so online booking will switch off."
                           : ""),
@@ -222,7 +220,7 @@ export async function TablesScreen() {
                     action={`/api/tables/${table.id}/regenerate`}
                     className={answerOnly}
                     confirmation={{
-                      title: `Make a new code for Table ${table.label}?`,
+                      title: `Regenerate QR for Table ${table.label}?`,
                       description: `The printed code on Table ${table.label} will stop working.`,
                       confirmLabel: "Make new code",
                       cancelLabel: "Keep current code",
@@ -266,7 +264,7 @@ export async function TablesScreen() {
                   className={inputClassName}
                 />
               </Field>
-              <Button type="submit" size="staff" className="mt-[26px]">
+              <Button type="submit" size="staff" className="sm:mt-[26px]">
                 Add table
               </Button>
             </div>
@@ -289,18 +287,13 @@ function FirstTable() {
       aria-labelledby="first-table-title"
       className="flex scroll-mt-20 flex-col gap-4 p-5 sm:p-8"
     >
-      <div className="flex flex-col items-start gap-4 sm:flex-row">
-        <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-card bg-surface-2 text-ink [&_svg]:size-6">
-          <QrCode strokeWidth={1.75} />
-        </span>
-        <div className="flex flex-col gap-1">
-          <h2 id="first-table-title" className="text-title font-semibold">
-            Add your first table
-          </h2>
-          <p className="max-w-[56ch] text-ink-2">
-            Each table gets its own QR code. Guests scan it to open the menu and order from their seat.
-          </p>
-        </div>
+      <div className="flex flex-col gap-1">
+        <h2 id="first-table-title" className="text-title font-semibold">
+          Add your first table
+        </h2>
+        <p className="max-w-[56ch] text-ink-2">
+          Each table gets its own QR code. Guests scan it to open the menu and order from their seat.
+        </p>
       </div>
       <ActionForm
         action="/api/tables"

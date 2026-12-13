@@ -43,9 +43,9 @@ const pages: Record<
 > = {
   "/dashboard": {
     url: () => "/dashboard",
-    shows: "Every booking so far",
+    shows: "All time",
     // Booking results are the owner's (S-26).
-    staffShows: "Signed in as staff",
+    staffShows: 'aria-label="Team"',
   },
   "/dashboard/[...unknown]": {
     url: () => "/dashboard/no-such-page",

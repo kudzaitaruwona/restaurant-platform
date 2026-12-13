@@ -17,7 +17,7 @@ export default function NotFound() {
         </Link>
       }
     >
-      There&apos;s nothing at that address, or it has been removed. If someone sent you here, ask them for a new link.
+      There&apos;s nothing at that address, or it has been removed.
     </StatusPage>
   );
 }
