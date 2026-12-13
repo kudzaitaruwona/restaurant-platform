@@ -15,7 +15,7 @@ describe("the staff screen's confirmations", () => {
 
   it("confirms role changes on others, both ways", () => {
     expect(roleConfirmation({ displayName: "Rudo", role: "staff", you: false }).title).toBe(
-      "Make Rudo an owner?",
+      "Make Rudo an admin?",
     );
     const demote = roleConfirmation({ displayName: "Rudo", role: "owner", you: false });
     expect(demote.title).toBe("Make Rudo staff?");
@@ -24,7 +24,7 @@ describe("the staff screen's confirmations", () => {
 
   it("says deactivating signs the person out at once and can be undone here (#90)", () => {
     expect(deactivateConfirmation({ displayName: "Tendai", you: true }).description).toBe(
-      "You'll be signed out at once and won't be able to sign in. Another owner can reactivate you later from this page.",
+      "You'll be signed out at once and won't be able to sign in. Another admin can reactivate you later from this page.",
     );
     expect(deactivateConfirmation({ displayName: "Rudo", you: false }).description).toBe(
       "They'll be signed out at once and won't be able to sign in. You can reactivate them later from this page.",
@@ -44,7 +44,7 @@ describe("the staff screen's confirmations", () => {
     expect(c.tone).toBe("primary");
   });
 
-  it("notes the soft limit when reactivating an owner would go over it, without blocking (S-26)", () => {
+  it("notes the soft limit when reactivating an admin would go over it, without blocking (S-26)", () => {
     const over = reactivateConfirmation({
       displayName: "Rudo",
       email: "rudo@example.test",
@@ -52,7 +52,7 @@ describe("the staff screen's confirmations", () => {
       goesOverOwnerLimit: true,
     });
     expect(over.description).toBe(
-      "They'll be able to sign in again with rudo@example.test, as an owner. The standard plan includes one owner login. Reactivating another owner goes over that, but isn't blocked.",
+      "They'll be able to sign in again with rudo@example.test, as an admin. The standard plan includes one admin login. Reactivating another admin goes over that, but isn't blocked.",
     );
     const first = reactivateConfirmation({
       displayName: "Rudo",

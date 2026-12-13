@@ -12,10 +12,10 @@ export function roleConfirmation(member: {
 }): Confirmation {
   if (member.role !== "owner") {
     return {
-      title: `Make ${member.displayName} an owner?`,
+      title: `Make ${member.displayName} an admin?`,
       description:
-        "They'll be able to manage the menu and prices, staff, tables and settings, including other owners.",
-      confirmLabel: "Make owner",
+        "They'll be able to manage the menu and prices, staff, tables and settings, including other admins.",
+      confirmLabel: "Make admin",
       cancelLabel: "Keep as staff",
       tone: "primary",
     };
@@ -24,9 +24,9 @@ export function roleConfirmation(member: {
     return {
       title: "Make yourself staff?",
       description:
-        "You'll lose access to staff management, the menu, tables and settings, including this page. Only another owner can make you an owner again.",
+        "You'll lose access to staff management, the menu, tables and settings, including this page. Only another admin can make you an admin again.",
       confirmLabel: "Make me staff",
-      cancelLabel: "Stay owner",
+      cancelLabel: "Stay admin",
       tone: "danger",
     };
   }
@@ -35,7 +35,7 @@ export function roleConfirmation(member: {
     description:
       "They'll lose access to the menu and prices, staff, tables and settings. They keep the kitchen, floor and bookings.",
     confirmLabel: "Make staff",
-    cancelLabel: "Keep as owner",
+    cancelLabel: "Keep as admin",
     tone: "primary",
   };
 }
@@ -49,7 +49,7 @@ export function deactivateConfirmation(member: {
     ? {
         title: "Deactivate yourself?",
         description:
-          "You'll be signed out at once and won't be able to sign in. Another owner can reactivate you later from this page.",
+          "You'll be signed out at once and won't be able to sign in. Another admin can reactivate you later from this page.",
         confirmLabel: "Deactivate me",
         cancelLabel: "Keep active",
       }
@@ -72,12 +72,12 @@ export function reactivateConfirmation(member: {
   role: "owner" | "staff";
   goesOverOwnerLimit: boolean;
 }): Confirmation {
-  const signsIn = `They'll be able to sign in again with ${member.email}, as ${member.role === "owner" ? "an owner" : "staff"}.`;
+  const signsIn = `They'll be able to sign in again with ${member.email}, as ${member.role === "owner" ? "an admin" : "staff"}.`;
   return {
     title: `Reactivate ${member.displayName}?`,
     description:
       member.role === "owner" && member.goesOverOwnerLimit
-        ? `${signsIn} The standard plan includes one owner login. Reactivating another owner goes over that, but isn't blocked.`
+        ? `${signsIn} The standard plan includes one admin login. Reactivating another admin goes over that, but isn't blocked.`
         : signsIn,
     confirmLabel: "Reactivate",
     cancelLabel: "Keep deactivated",

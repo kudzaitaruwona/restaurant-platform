@@ -38,7 +38,7 @@ export const OWNER_LOGIN_SOFT_LIMIT = 1;
 export const messages = {
   email: "Enter a valid email address.",
   displayName: "Enter a name, up to 200 characters.",
-  role: "Choose owner or staff.",
+  role: "Choose admin or staff.",
 };
 
 const role = z.enum(staffRole.enumValues, messages.role);

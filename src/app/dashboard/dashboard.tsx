@@ -152,7 +152,7 @@ export async function Dashboard() {
                       )}
                     </span>
                     <span className="text-caption text-ink-2">
-                      {member.role === "owner" ? "Owner" : "Staff"}
+                      {member.role === "owner" ? "Admin" : "Staff"}
                     </span>
                   </span>
                 </div>

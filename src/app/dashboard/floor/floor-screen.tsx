@@ -87,7 +87,7 @@ export async function FloorScreen({ now }: { now?: Date } = {}) {
           </span>
           <h2 className="text-title font-semibold">No tables yet</h2>
           <p className="max-w-[36ch] text-ink-2">
-            {tenant.role === "owner" ? "Add tables under Tables." : "Ask an owner to add tables."}
+            {tenant.role === "owner" ? "Add tables under Tables." : "Ask an admin to add tables."}
           </p>
         </div>
       ) : (

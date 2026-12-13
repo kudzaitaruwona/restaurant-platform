@@ -51,7 +51,7 @@ export async function StaffScreen() {
             maxRows={STAFF_MAX_ROWS}
             intro={
               <p>
-                Columns: email, name, role (owner or staff, blank is staff). Each person is invited by
+                Columns: email, name, role (admin or staff, blank is staff). Each person is invited by
                 email. People already on your staff are skipped.
               </p>
             }
@@ -61,7 +61,7 @@ export async function StaffScreen() {
 
       {ownerLogins > OWNER_LOGIN_SOFT_LIMIT && (
         <Notice role="status">
-          This restaurant has {ownerLogins} owner logins, more than the one included in the
+          This restaurant has {ownerLogins} admin logins, more than the one included in the
           standard plan. Nothing is blocked.
         </Notice>
       )}
@@ -92,7 +92,7 @@ export async function StaffScreen() {
                       </p>
                       <p className="text-caption [overflow-wrap:anywhere] text-ink-2">
                         <span className="font-semibold">
-                          {!member.active ? "Deactivated" : member.role === "owner" ? "Owner" : "Staff"}
+                          {!member.active ? "Deactivated" : member.role === "owner" ? "Admin" : "Staff"}
                         </span>
                         {" · "}
                         {member.email}
@@ -139,7 +139,7 @@ export async function StaffScreen() {
                           form={`role-${member.id}`}
                           icon={<UserCog aria-hidden strokeWidth={1.75} />}
                         >
-                          {makeOwner ? "Make owner" : "Make staff"}
+                          {makeOwner ? "Make admin" : "Make staff"}
                         </RowMenuItem>
                         <RowMenuSeparator />
                         <RowMenuItem
@@ -262,9 +262,9 @@ export async function StaffScreen() {
               label="Role"
               hint={
                 noOwnerYet
-                  ? "This restaurant has no owner yet, so the first person added is its owner."
+                  ? "There's no restaurant admin yet, so the first person added becomes one."
                   : ownerLogins >= OWNER_LOGIN_SOFT_LIMIT &&
-                    "The standard plan includes one owner login. Adding another owner goes over that, but isn't blocked. Staff logins are unlimited."
+                    "The standard plan includes one admin login. Adding another admin goes over that, but isn't blocked. Staff logins are unlimited."
               }
             >
               {/* React doesn't move a mounted select to a new defaultValue, so a new key. */}
@@ -274,7 +274,7 @@ export async function StaffScreen() {
                 defaultValue={noOwnerYet ? "owner" : "staff"}
               >
                 <option value="staff">Staff</option>
-                <option value="owner">Owner</option>
+                <option value="owner">Admin</option>
               </Select>
             </Field>
             <Button type="submit" size="staff" className="self-start">

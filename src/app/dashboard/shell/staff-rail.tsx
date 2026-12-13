@@ -42,7 +42,7 @@ export const TOP_BAR_ACTION_ID = "staff-top-bar-action";
 export type StaffNavigationProps = {
   restaurantName: string;
   role: "owner" | "staff";
-  /** Who is signed in: a name and a quiet line under it ("Owner"). */
+  /** Who is signed in: a name and a quiet line under it ("Admin"). */
   person: { name: string; detail: string };
   /** Owners only. */
   rate?: RailRate;

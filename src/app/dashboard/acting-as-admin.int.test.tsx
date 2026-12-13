@@ -205,7 +205,7 @@ describe("the dashboard, for an admin inside a restaurant", () => {
     expect(html).toContain('href="/dashboard/settings"');
     expect(html).toContain('href="/dashboard/staff"');
     expect(html).toContain("Platform admin");
-    expect(html).toContain("Owner access");
+    expect(html).toContain("Admin access");
     expect(html).not.toContain("The real owner");
     expect(element.props.session.props.audience).toBe("admin");
   });

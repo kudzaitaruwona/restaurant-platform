@@ -79,7 +79,7 @@ describe("previewStaffImport", () => {
       [`${tenant.staffId}@example.test is already on your staff.`],
       ["Enter a valid email address."],
       ["Enter a name, up to 200 characters."],
-      ["Choose owner or staff."],
+      ["Choose admin or staff."],
       [],
     ]);
     expect(await listStaff(tenant)).toHaveLength(1);
@@ -109,7 +109,7 @@ describe("previewStaffImport", () => {
     const preview = report(await previewStaffImport(tenant, csv));
 
     expect(preview.notice).toBe(
-      "The standard plan includes one owner login. Adding another owner goes over that, but isn't blocked.",
+      "The standard plan includes one admin login. Adding another admin goes over that, but isn't blocked.",
     );
     expect(preview.ready).toBe(2);
   });
@@ -132,7 +132,7 @@ describe("previewStaffImport", () => {
     const two = report(
       await previewStaffImport(empty, `email,name,role\n${email()},First,owner\n${email()},Second,owner`),
     );
-    expect(two.notice).toContain("one owner login");
+    expect(two.notice).toContain("one admin login");
   });
 
   it("says nothing of owners for a file that adds none, at a restaurant that already has two", async () => {
@@ -149,7 +149,7 @@ describe("previewStaffImport", () => {
     expect(staffOnly.notice).toBeUndefined();
 
     const third = report(await previewStaffImport(tenant, `email,name,role\n${email()},Third,owner`));
-    expect(third.notice).toContain("one owner login");
+    expect(third.notice).toContain("one admin login");
   });
 
   it("needs an owner row before any staff row when the restaurant has no owner yet", async () => {
@@ -159,7 +159,7 @@ describe("previewStaffImport", () => {
     const preview = report(await previewStaffImport(tenant, csv));
 
     expect(preview.rows.map((row) => row.problems)).toEqual([
-      ["This restaurant has no owner yet, so add its owner first: put an owner row above this one."],
+      ["There's no restaurant admin yet, so add one first: put an admin row above this one."],
       [],
       [],
     ]);
@@ -204,6 +204,24 @@ describe("importStaff", () => {
       "That email can't be added: it already has a staff login.",
     ]);
     expect((await listStaff(tenant)).map((member) => member.email)).toContain(fresh);
+  });
+
+  it("takes admin or owner for the role the app shows as Admin, and stores owner (S-52)", async () => {
+    const tenant = await newRestaurant({ withOwner: false });
+    const first = email();
+    const second = email();
+
+    const result = report(
+      await importStaff(tenant, `email,name,role\n${first},First,Admin\n${second},Second,owner`),
+    );
+
+    expect(result.rows.map((row) => row.problems)).toEqual([[], []]);
+    expect((await listStaff(tenant)).map(({ email, role }) => ({ email, role }))).toEqual(
+      expect.arrayContaining([
+        { email: first, role: "owner" },
+        { email: second, role: "owner" },
+      ]),
+    );
   });
 
   it("adds the owner first when the file starts with one, in a restaurant with none", async () => {

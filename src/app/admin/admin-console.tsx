@@ -259,7 +259,7 @@ function restaurantItem({
             <h3 className="text-lead font-semibold">{restaurant.name}</h3>
             {!restaurant.hasOwner && (
               <span className="inline-flex h-6 items-center rounded-full bg-attention-soft px-2.5 text-caption font-medium text-attention-ink">
-                No owner yet
+                No restaurant admin yet
               </span>
             )}
           </div>
@@ -288,7 +288,7 @@ function restaurantItem({
     details: (
       <>
         <section className="flex flex-col gap-3 border-t border-line p-4 md:px-5">
-          <h4 className="text-body font-semibold">Owner</h4>
+          <h4 className="text-body font-semibold">Restaurant admin</h4>
           {restaurant.hasOwner ? (
             <>
               <Owners restaurant={restaurant} owners={owners} />
@@ -303,17 +303,17 @@ function restaurantItem({
             </>
           ) : (
             <>
-              <Notice tone="attention">No owner yet. Nobody can sign in to this restaurant.</Notice>
+              <Notice tone="attention">No restaurant admin yet. Nobody can sign in to this restaurant.</Notice>
               <AdminForm
                 action={`/api/admin/restaurants/${restaurant.id}/owner`}
-                submitLabel="Create owner"
-                pendingLabel="Creating owner"
+                submitLabel="Create restaurant admin"
+                pendingLabel="Creating restaurant admin"
                 className="grid gap-3 sm:grid-cols-2"
               >
-                <Field label="Owner's name">
+                <Field label="Restaurant admin's name">
                   <Input name="displayName" required maxLength={200} />
                 </Field>
-                <Field label="Owner's email" hint="We email them an invite. They sign in with this address.">
+                <Field label="Restaurant admin's email" hint="We email them an invite. They sign in with this address.">
                   <Input name="email" type="email" required />
                 </Field>
               </AdminForm>
@@ -374,8 +374,8 @@ export async function AdminConsole() {
                   Columns: restaurant_name, slug (the public address; blank makes one from the name),
                   timezone (blank is {DEFAULT_TIMEZONE}), currency_mode (usd_only, zig_only,
                   usd_primary, zig_primary or both; blank is {DEFAULT_CURRENCY_MODE}), owner_email and
-                  owner_name. Each restaurant is created with its owner, and the owner is invited by
-                  email.
+                  owner_name (the restaurant admin&apos;s). Each restaurant is created with its
+                  restaurant admin, who is invited by email.
                 </p>
               }
             />

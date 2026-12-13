@@ -17,7 +17,7 @@ export type DevIdentity = (typeof devIdentities)[number];
 export const devIdentities = [
   {
     key: "a-owner",
-    label: "Restaurant A owner",
+    label: "Restaurant A admin",
     restaurantId: restaurantA,
     staffId: "00000000-0000-4000-8000-0000000000a1",
     role: "owner",
@@ -31,7 +31,7 @@ export const devIdentities = [
   },
   {
     key: "b-owner",
-    label: "Restaurant B owner",
+    label: "Restaurant B admin",
     restaurantId: restaurantB,
     staffId: "00000000-0000-4000-8000-0000000000b1",
     role: "owner",

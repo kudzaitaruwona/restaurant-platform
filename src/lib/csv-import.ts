@@ -75,10 +75,10 @@ const exampleRows: Record<ImportKind, string[][]> = {
   ],
   staff: [
     ["tendai@example.com", "Tendai Moyo", "staff"],
-    ["rudo@example.com", "Rudo Ncube", "owner"],
+    ["rudo@example.com", "Rudo Ncube", "admin"],
   ],
   restaurants: [
-    ["Mama's Kitchen", "mamas-kitchen", "Africa/Harare", "usd_primary", "owner@example.com", "Chipo Dube"],
+    ["Mama's Kitchen", "mamas-kitchen", "Africa/Harare", "usd_primary", "admin@example.com", "Chipo Dube"],
   ],
 };
 

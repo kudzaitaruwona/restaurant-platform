@@ -212,7 +212,7 @@ export function NewRestaurantSheet({
             <ol aria-label="Steps" className="flex items-center gap-1.5 text-caption text-ink-2">
               <StepLabel current={step === "restaurant"}>1 Restaurant</StepLabel>
               <ChevronRight aria-hidden className="size-4" />
-              <StepLabel current={step !== "restaurant"}>2 Owner</StepLabel>
+              <StepLabel current={step !== "restaurant"}>2 Restaurant admin</StepLabel>
             </ol>
           </div>
           <IconButton label="Close" icon={<X />} variant="ghost" size="default" onClick={close} />
@@ -296,9 +296,9 @@ export function NewRestaurantSheet({
             >
               <Notice tone="positive" role="status">
                 <b className="font-semibold">{restaurant?.name || "The restaurant"}</b> is created. Its
-                first person is its owner.
+                first person is its restaurant admin.
               </Notice>
-              <Field label="Owner's name" {...refusal("displayName")}>
+              <Field label="Restaurant admin's name" {...refusal("displayName")}>
                 <input
                   ref={ownerNameField}
                   name="displayName"
@@ -309,7 +309,7 @@ export function NewRestaurantSheet({
                 />
               </Field>
               <Field
-                label="Owner's email"
+                label="Restaurant admin's email"
                 hint="We email them an invite. They sign in with this address."
                 {...refusal("email")}
               >
@@ -329,7 +329,7 @@ export function NewRestaurantSheet({
             >
               <Notice tone="positive">
                 <h3 id="new-owner-done" ref={doneHeading} tabIndex={-1} className="outline-none">
-                  <b className="font-semibold">{owner?.name}</b> is the owner of{" "}
+                  <b className="font-semibold">{owner?.name}</b> is the restaurant admin of{" "}
                   <b className="font-semibold">{restaurant?.name}</b>.
                 </h3>
               </Notice>
@@ -340,8 +340,8 @@ export function NewRestaurantSheet({
               )}
               {owner && !owner.invited && (
                 <Notice tone="attention" role="status">
-                  The invite email didn&apos;t go. Send it again from the owner card, or send them
-                  this on WhatsApp.
+                  The invite email didn&apos;t go. Send it again from the restaurant&apos;s card, or send
+                  them this on WhatsApp.
                 </Notice>
               )}
               {restaurant && owner && (
@@ -373,9 +373,9 @@ export function NewRestaurantSheet({
           {step === "owner" && (
             <>
               <Button type="button" variant="ghost" onClick={close} className={pressable}>
-                Add the owner later
+                Add the restaurant admin later
               </Button>
-              {submitButton("new-owner-form", "Add owner")}
+              {submitButton("new-owner-form", "Add restaurant admin")}
             </>
           )}
           {step === "done" && (

@@ -32,11 +32,11 @@ type Planned = { row: Row; problems: string[]; person?: NewStaff };
 
 /** Spec 01: a second owner goes over the plan's one owner login, and is never blocked. */
 export const secondOwnerNotice =
-  "The standard plan includes one owner login. Adding another owner goes over that, but isn't blocked.";
+  "The standard plan includes one admin login. Adding another admin goes over that, but isn't blocked.";
 
 const messages = {
   ownerFirst:
-    "This restaurant has no owner yet, so add its owner first: put an owner row above this one.",
+    "There's no restaurant admin yet, so add one first: put an admin row above this one.",
   // The single form's words (POST /api/staff): emails are unique across restaurants.
   emailTaken: "That email can't be added: it already has a staff login.",
   // #90: someone deactivated comes back by Reactivate, not by adding them again.
@@ -58,7 +58,9 @@ async function plan(ctx: Acting, rows: Row[]) {
     const form = new FormData();
     form.set("email", row.values.email);
     form.set("displayName", row.values.name);
-    form.set("role", row.values.role.toLowerCase() || "staff");
+    // The role is shown as "admin" and stored as "owner" (S-52); a file may say either.
+    const given = row.values.role.toLowerCase();
+    form.set("role", given === "admin" ? "owner" : given || "staff");
     const person = parseNewStaff(form);
     if (!person.success) return { row, problems: [person.message] };
 

@@ -13,7 +13,7 @@ const shell = () =>
       <StaffNavigation
         restaurantName="Msasa Grill"
         role="owner"
-        person={{ name: "Tariro", detail: "Owner" }}
+        person={{ name: "Tariro", detail: "Admin" }}
         session={null}
       />
       <button type="button">Seat</button>

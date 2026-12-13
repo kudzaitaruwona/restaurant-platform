@@ -145,7 +145,7 @@ export async function MenuScreen() {
                 ) : (
                   <Card className="flex flex-col items-start gap-1 px-5 py-8">
                     <p className="text-lead font-semibold">No categories yet</p>
-                    <p className="text-ink-2">The owner hasn&apos;t added anything to the menu.</p>
+                    <p className="text-ink-2">Your admin hasn&apos;t added anything to the menu.</p>
                   </Card>
                 )
               ) : isOwner ? (

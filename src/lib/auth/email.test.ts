@@ -136,7 +136,7 @@ describe("invites (S-42)", () => {
     expect(staffInvite.text).toContain("tendai@example.test");
   });
 
-  it("says an owner is joining as an owner", () => {
+  it("says an admin is joining as an admin", () => {
     const { text } = staffInviteEmail({
       to: "o@example.test",
       name: "O",
@@ -145,14 +145,14 @@ describe("invites (S-42)", () => {
       role: "owner",
       appUrl,
     });
-    expect(text).toContain("as an owner");
+    expect(text).toContain("as an admin");
   });
 
   it("an owner invite says the restaurant is set up for them", () => {
     expect(ownerInvite.to).toBe("rudo@example.test");
     expect(ownerInvite.subject).toBe("Mama's Kitchen is ready for you");
     expect(ownerInvite.text).toContain("Mama's Kitchen is set up for you on restaurant-platform");
-    expect(ownerInvite.text).toContain("You are its owner.");
+    expect(ownerInvite.text).toContain("You are its admin.");
     expect(ownerInvite.text).toContain(`\n${inviteLink(appUrl, "rudo@example.test")}\n`);
   });
 
